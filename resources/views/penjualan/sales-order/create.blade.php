@@ -1139,55 +1139,85 @@
             </div>
     </div>
 
-    <div class="flex items-center justify-end space-x-3">
-        <div class="flex items-center mr-4">
-            <input type="checkbox" id="check_stock" name="check_stock" value="1" checked
-                class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded dark:border-gray-600 dark:bg-gray-700">
-            <label for="check_stock" class="ml-2 block text-sm text-gray-700 dark:text-gray-300">
-                Cek Ketersediaan Stok
+    @php
+        // Saat form kembali karena validasi gagal, pakai pilihan terakhir pengguna; selain itu pakai default
+        $soFormDikirim = old('_token') !== null;
+        $optCekStok = $soFormDikirim ? (bool) old('check_stock') : true;
+        $optProduksi = $soFormDikirim ? (bool) old('create_production_plan') : false;
+        $optPermintaan = $soFormDikirim ? (bool) old('buat_permintaan_barang') : true;
+    @endphp
+    <div class="mt-6 rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
+        <div class="px-5 pt-4">
+            <p class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Proses setelah
+                disimpan</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 p-5 pt-3">
+            <label for="check_stock"
+                class="flex items-start gap-3 rounded-lg border border-gray-200 dark:border-gray-700 p-3 cursor-pointer transition-colors hover:border-gray-300 dark:hover:border-gray-600 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50/60 dark:has-[:checked]:bg-primary-500/10">
+                <input type="checkbox" id="check_stock" name="check_stock" value="1" {{ $optCekStok ? 'checked' : '' }}
+                    class="mt-0.5 h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded dark:border-gray-600 dark:bg-gray-700">
+                <span>
+                    <span class="block text-sm font-medium text-gray-900 dark:text-white">Cek ketersediaan stok</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">Periksa stok produk di gudang yang
+                        dipilih.</span>
+                </span>
+            </label>
+
+            <label for="create_production_plan"
+                class="flex items-start gap-3 rounded-lg border border-gray-200 dark:border-gray-700 p-3 cursor-pointer transition-colors hover:border-gray-300 dark:hover:border-gray-600 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50/60 dark:has-[:checked]:bg-primary-500/10">
+                <input type="checkbox" id="create_production_plan" name="create_production_plan" value="1"
+                    {{ $optProduksi ? 'checked' : '' }}
+                    class="mt-0.5 h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded dark:border-gray-600 dark:bg-gray-700">
+                <span>
+                    <span class="block text-sm font-medium text-gray-900 dark:text-white">Buat perencanaan produksi</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">Otomatis untuk produk yang stoknya
+                        kurang.</span>
+                </span>
+            </label>
+
+            <label for="buat_permintaan_barang"
+                class="flex items-start gap-3 rounded-lg border border-gray-200 dark:border-gray-700 p-3 cursor-pointer transition-colors hover:border-gray-300 dark:hover:border-gray-600 has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50/60 dark:has-[:checked]:bg-primary-500/10">
+                <input type="checkbox" id="buat_permintaan_barang" name="buat_permintaan_barang" value="1"
+                    {{ $optPermintaan ? 'checked' : '' }}
+                    class="mt-0.5 h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded dark:border-gray-600 dark:bg-gray-700">
+                <span>
+                    <span class="block text-sm font-medium text-gray-900 dark:text-white">Buat permintaan barang</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">Otomatis ke gudang untuk barang yang
+                        akan dikirim.</span>
+                </span>
             </label>
         </div>
 
-        <div class="flex items-center mr-4">
-            <input type="checkbox" id="create_production_plan" name="create_production_plan" value="1"
-                class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded dark:border-gray-600 dark:bg-gray-700">
-            <label for="create_production_plan" class="ml-2 block text-sm text-gray-700 dark:text-gray-300">
-                Buat Perencanaan Produksi Otomatis
-            </label>
-        </div>
+        <div
+            class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 border-t border-gray-100 dark:border-gray-700 px-5 py-4">
+            <div id="gudang_selection" class="hidden w-full md:w-64">
+                <label for="gudang_id" class="block text-xs font-medium text-gray-600 dark:text-gray-300">Gudang</label>
+                <select name="gudang_id" id="gudang_id"
+                    class="mt-1 block w-full py-2 text-sm rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:border-primary-500 focus:ring-primary-500">
+                    <option value="">Pilih Gudang</option>
+                    @foreach ($gudangs as $gudang)
+                        <option value="{{ $gudang->id }}" {{ old('gudang_id', 1) == $gudang->id ? 'selected' : '' }}>
+                            {{ $gudang->nama }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
 
-        <div class="flex items-center mr-4">
-            <input type="checkbox" id="buat_permintaan_barang" name="buat_permintaan_barang" value="1"
-                class="h-4 w-4 text-primary-600 focus:ring-primary-500 border-gray-300 rounded dark:border-gray-600 dark:bg-gray-700">
-            <label for="buat_permintaan_barang" class="ml-2 block text-sm text-gray-700 dark:text-gray-300">
-                Buat Permintaan Barang Otomatis
-            </label>
+            <div class="flex items-center justify-end gap-2 md:ml-auto">
+                <a href="{{ route('penjualan.sales-order.index') }}"
+                    class="inline-flex items-center px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors">
+                    Batal
+                </a>
+                <button type="submit"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-sm font-medium text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors whitespace-nowrap">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24"
+                        stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    Simpan Sales Order
+                </button>
+            </div>
         </div>
-
-        <div id="gudang_selection" class="hidden">
-            <select name="gudang_id" id="gudang_id"
-                class="w-full pl-3 pr-10 py-2 text-base border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md dark:bg-gray-700 dark:text-white">
-                <option value="">Pilih Gudang</option>
-                @foreach ($gudangs as $gudang)
-                    <option value="{{ $gudang->id }}" {{ old('gudang_id', 1) == $gudang->id ? 'selected' : '' }}>
-                        {{ $gudang->nama }}
-                    </option>
-                @endforeach
-            </select>
-        </div>
-
-        <a href="{{ route('penjualan.sales-order.index') }}"
-            class="inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 shadow-sm text-sm font-medium rounded-md text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
-            Batal
-        </a>
-        <button type="submit"
-            class="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1.5" fill="none" viewBox="0 0 24 24"
-                stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-            </svg>
-            Simpan Sales Order
-        </button>
     </div>
 
     <!-- Bundle Selection Modal -->
