@@ -117,9 +117,6 @@ class PermintaanBarangController extends Controller
             ->withQueryString();
 
         // Data untuk filter dropdown
-        $salesOrders = SalesOrder::whereIn('status_pengiriman', ['belum_dikirim', 'sebagian', 'selesai'])
-            ->orderBy('tanggal', 'desc')
-            ->get();
         $gudangs = Gudang::orderBy('nama', 'asc')->get();
 
         // Cek sales order yang belum memiliki permintaan barang
@@ -132,13 +129,12 @@ class PermintaanBarangController extends Controller
         if ($request->ajax()) {
             return response()->json([
                 'table_html' => view('inventaris.permintaan_barang._table', compact('permintaanBarang'))->render(),
-                'pagination_html' => $permintaanBarang->links()->toHtml(),
+                'pagination_html' => $permintaanBarang->links('vendor.pagination.tailwind-custom')->toHtml(),
             ]);
         }
 
         return view('inventaris.permintaan_barang.index', compact(
             'permintaanBarang',
-            'salesOrders',
             'gudangs',
             'pendingSalesOrders'
         ));
@@ -518,7 +514,8 @@ class PermintaanBarangController extends Controller
         $permintaanBarang->load(['details.produk', 'details.satuan', 'salesOrder', 'customer', 'gudang', 'user', 'deliveryOrders']);
 
         // Load delivery orders yang belum terkait dengan permintaan barang untuk sales order yang sama
-        $unlinkedDeliveryOrders = [];
+        // Collection (bukan array) karena view memanggil ->count()
+        $unlinkedDeliveryOrders = collect();
         if ($permintaanBarang->sales_order_id) {
             $unlinkedDeliveryOrders = \App\Models\DeliveryOrder::where('sales_order_id', $permintaanBarang->sales_order_id)
                 ->whereNull('permintaan_barang_id')

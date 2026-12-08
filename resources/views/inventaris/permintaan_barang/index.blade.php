@@ -21,350 +21,200 @@
             transform: translateY(0);
         }
     </style>
-    <div class="max-w-full mx-auto py-8 sm:px-6 lg:px-8">
-        @if (isset($pendingSalesOrders) && count($pendingSalesOrders) > 0)
-            {{-- Notifikasi Sales Order yang belum memiliki permintaan barang --}}
-            <div
-                class="mb-8 bg-blue-50 dark:bg-blue-900/30 rounded-xl shadow-sm p-6 border border-blue-200 dark:border-blue-700">
-                <div class="flex flex-col md:flex-row md:items-center md:justify-between">
-                    <div class="flex-1">
-                        <h2
-                            class="text-xl md:text-2xl font-bold text-blue-800 dark:text-blue-300 flex items-center gap-3">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 text-blue-600 dark:text-blue-400"
-                                fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg> Sales Order Menunggu Diproses
-                        </h2>
-                        <p class="mt-2 text-blue-700 dark:text-blue-400">
-                            Terdapat {{ count($pendingSalesOrders) }} sales order yang belum memiliki permintaan barang.
-                            Anda dapat membuat permintaan barang secara otomatis dari sales order berikut.
-                        </p>
-                    </div>
-                    <div class="mt-4 md:mt-0">
-                        <a href="{{ route('inventaris.permintaan-barang.index', ['hide_pending' => true]) }}"
-                            class="inline-flex items-center px-4 py-2.5 bg-white border border-blue-300 rounded-md font-semibold text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 shadow-sm transition-all duration-300 dark:bg-blue-800 dark:border-blue-600 dark:text-blue-200 dark:hover:bg-blue-700 transform hover:scale-105">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="-ml-1 mr-2 h-5 w-5" fill="none"
-                                viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                            Sembunyikan Notifikasi
-                        </a>
-                    </div>
-                </div>
+    @php
+        $pendingCount = isset($pendingSalesOrders) ? count($pendingSalesOrders) : 0;
+        $statusCards = [
+            'menunggu' => ['Menunggu', 'text-amber-600 dark:text-amber-400', 'bg-amber-500'],
+            'diproses' => ['Diproses', 'text-blue-600 dark:text-blue-400', 'bg-blue-500'],
+            'selesai' => ['Selesai', 'text-emerald-600 dark:text-emerald-400', 'bg-emerald-500'],
+            'dibatalkan' => ['Dibatalkan', 'text-red-600 dark:text-red-400', 'bg-red-500'],
+        ];
+        $activeStatus = request('status', 'semua');
+        $activeFilterCount = collect(['search', 'sales_order_id', 'gudang_id', 'tanggal_awal', 'tanggal_akhir'])
+            ->filter(fn($key) => request()->filled($key))
+            ->count() + ($activeStatus !== 'semua' && request()->filled('status') ? 1 : 0);
+    @endphp
 
-                <div
-                    class="mt-6 overflow-x-auto rounded-lg border border-blue-200 dark:border-blue-700 bg-white dark:bg-gray-800">
-                    <table class="min-w-full divide-y divide-blue-200 dark:divide-blue-700">
-                        <thead class="bg-blue-50 dark:bg-blue-900/50">
-                            <tr>
-                                <th scope="col"
-                                    class="px-6 py-3 text-left text-xs font-medium text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-                                    Nomor SO
-                                </th>
-                                <th scope="col"
-                                    class="px-6 py-3 text-left text-xs font-medium text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-                                    Tanggal
-                                </th>
-                                <th scope="col"
-                                    class="px-6 py-3 text-left text-xs font-medium text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-                                    Customer
-                                </th>
-                                <th scope="col"
-                                    class="px-6 py-3 text-left text-xs font-medium text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-                                    Status
-                                </th>
-                                <th scope="col"
-                                    class="px-6 py-3 text-left text-xs font-medium text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-                                    Jumlah Item
-                                </th>
-                                <th scope="col"
-                                    class="px-6 py-3 text-left text-xs font-medium text-blue-800 dark:text-blue-300 uppercase tracking-wider">
-                                    Aksi
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody class="bg-white dark:bg-gray-800 divide-y divide-blue-200 dark:divide-blue-700">
-                            @foreach ($pendingSalesOrders as $so)
-                                <tr class="hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors">
-                                    <td
-                                        class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
-                                        {{ $so['nomor'] }}
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
-                                        {{ \Carbon\Carbon::parse($so['tanggal'])->format('d M Y') }}
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
-                                        {{ $so['customer_nama'] }}
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
-                                        @if ($so['status_pengiriman'] == 'belum_dikirim')
-                                            <span
-                                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 border border-red-200 dark:border-red-600 shadow-sm">
-                                                Belum Dikirim
-                                            </span>
-                                        @elseif($so['status_pengiriman'] == 'sebagian')
-                                            <span
-                                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 border border-yellow-200 dark:border-yellow-600 shadow-sm">
-                                                Pengiriman Sebagian
-                                            </span>
-                                        @endif
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
-                                        {{ $so['jumlah_item'] }} item
-                                    </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                        <button type="button"
-                                            class="auto-process-btn inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-all duration-300 transform hover:scale-105"
-                                            data-so-id="{{ $so['id'] }}" data-so-nomor="{{ $so['nomor'] }}">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="-ml-0.5 mr-2 h-4 w-4"
-                                                fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                            Proses Otomatis
-                                        </button>
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
+    <div class="max-w-full mx-auto py-8 sm:px-6 lg:px-8 space-y-6">
+        {{-- Header --}}
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+                <h1 class="text-xl md:text-2xl font-semibold text-gray-900 dark:text-white">Permintaan Barang</h1>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    Permintaan pengambilan barang dari gudang untuk memenuhi Sales Order sebelum dikirim.
+                </p>
             </div>
-        @endif
-
-        {{-- Enhanced Overview Header --}}
-        <div
-            class="mb-8 bg-white dark:bg-gray-800 rounded-xl shadow-sm p-6 border border-gray-200 dark:border-gray-700">
-            <div class="flex flex-col md:flex-row md:items-center md:justify-between">
-                <div class="flex-1">
-                    <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white flex items-center gap-3">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 text-primary-600" fill="none"
-                            viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                        </svg> Permintaan Barang
-                    </h1>
-                    <p class="mt-2 text-gray-600 dark:text-gray-400 max-w-3xl">
-                        Kelola semua permintaan barang untuk proses pemenuhan pesanan dan pengiriman kepada pelanggan.
-                    </p>
-                </div>
-                <div class="mt-4 md:mt-0 flex flex-wrap gap-3">
-                    @if (auth()->user()->hasPermission('permintaan_barang.create'))
-                        <button type="button" id="autoCreateBtn"
-                            class="inline-flex items-center px-4 py-2.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-all duration-300 transform hover:scale-105">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="-ml-1 mr-2 h-5 w-5" fill="none"
-                                viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                            </svg>
-                            Otomatis dari Sales Order
-                            @if (isset($pendingSalesOrders) && count($pendingSalesOrders) > 0)
-                                <span
-                                    class="ml-2 inline-flex items-center justify-center px-2 py-0.5 text-xs font-bold leading-none text-white bg-red-600 rounded-full">
-                                    {{ count($pendingSalesOrders) }}
-                                </span>
-                            @endif
-                        </button>
-                    @else
-                        <button disabled
-                            class="inline-flex items-center px-4 py-2.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-gray-500 bg-gray-300 cursor-not-allowed">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="-ml-1 mr-2 h-5 w-5" fill="none"
-                                viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M12 15v2m-3 4h6m-6 0h6m3-4a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                            Tidak Ada Akses
-                        </button>
-                    @endif
-                </div>
+            <div class="flex flex-wrap items-center gap-2">
+                @if (auth()->user()->hasPermission('permintaan_barang.create'))
+                    <button type="button" id="autoCreateBtn"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24"
+                            stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                        Otomatis dari Sales Order
+                        @if ($pendingCount > 0)
+                            <span
+                                class="inline-flex items-center justify-center min-w-[1.25rem] px-1.5 py-0.5 rounded-full bg-white/20 text-xs font-semibold">
+                                {{ $pendingCount }}
+                            </span>
+                        @endif
+                    </button>
+                @else
+                    <span title="Tidak ada akses membuat permintaan barang"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-400 text-sm font-medium cursor-not-allowed">
+                        Otomatis dari Sales Order
+                    </span>
+                @endif
             </div>
         </div>
 
         {{-- Filter --}}
         <div x-data="{
-            showFilters: localStorage.getItem('permintaanBarangFilterState') === 'open' || false,
+            showFilters: (() => { try { return localStorage.getItem('permintaanBarangFilterState') === 'open'; } catch (e) { return false; } })() || {{ $activeFilterCount > 0 ? 'true' : 'false' }},
             toggleState() {
                 this.showFilters = !this.showFilters;
-                localStorage.setItem('permintaanBarangFilterState', this.showFilters ? 'open' : 'closed');
+                try { localStorage.setItem('permintaanBarangFilterState', this.showFilters ? 'open' : 'closed'); } catch (e) {}
             }
-        }" x-init="$watch('showFilters', value => localStorage.setItem('permintaanBarangFilterState', value ? 'open' : 'closed'))"
-            class="mb-6 bg-white dark:bg-gray-800 rounded-xl shadow-sm p-4 border border-gray-200 dark:border-gray-700">
-            <div class="flex justify-between items-center cursor-pointer" @click="toggleState()">
-                <h3 class="text-lg font-semibold text-gray-800 dark:text-white">Filter</h3>
-                <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
-                    <span x-show="!showFilters">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20"
-                            fill="currentColor">
-                            <path fill-rule="evenodd"
-                                d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-                                clip-rule="evenodd" />
-                        </svg>
-                    </span>
-                    <span x-show="showFilters">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20"
-                            fill="currentColor">
-                            <path fill-rule="evenodd"
-                                d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z"
-                                clip-rule="evenodd" />
-                        </svg>
-                    </span>
-                </button>
-            </div>
+        }"
+            class="rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
+            <button type="button" @click="toggleState()"
+                class="w-full flex justify-between items-center px-4 py-3 text-left">
+                <span class="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-white">
+                    <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                        stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                    </svg>
+                    Filter
+                    @if ($activeFilterCount > 0)
+                        <span
+                            class="inline-flex items-center px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-500/10 text-xs font-medium text-primary-700 dark:text-primary-300">{{ $activeFilterCount }}
+                            aktif</span>
+                    @endif
+                </span>
+                <svg class="h-4 w-4 text-gray-400 transition-transform" :class="showFilters ? 'rotate-180' : ''"
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
 
-            <div x-cloak x-show="showFilters" x-transition:enter="transition ease-out duration-200"
-                x-transition:enter-start="opacity-0 transform -translate-y-4"
-                x-transition:enter-end="opacity-100 transform translate-y-0" class="mt-4">
+            <div x-cloak x-show="showFilters" class="border-t border-gray-100 dark:border-gray-700 p-4">
                 <form action="{{ route('inventaris.permintaan-barang.index') }}" method="GET" id="filterForm"
                     class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {{-- Search Filter --}}
                     <div>
                         <label for="searchInput"
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300">Cari</label>
-                        <div class="relative mt-1 rounded-md shadow-sm">
+                            class="block text-xs font-medium text-gray-600 dark:text-gray-300">Cari</label>
+                        <div class="relative mt-1">
                             <input type="text" id="searchInput" name="search"
-                                class="block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white pl-10 pr-4 py-2 text-sm focus:border-primary-500 focus:ring-primary-500"
-                                placeholder="Cari nomor, customer..." value="{{ request('search') }}">
-                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                <svg class="h-5 w-5 text-gray-400 dark:text-gray-300"
-                                    xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                                    stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                </svg>
-                            </div>
+                                class="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white pl-9 pr-3 py-2 text-sm focus:border-primary-500 focus:ring-primary-500"
+                                placeholder="Nomor, SO, customer..." value="{{ request('search') }}">
+                            <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
+                                xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
+                                stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            </svg>
                         </div>
                     </div>
 
-                    {{-- Status Filter --}}
                     <div>
                         <label for="statusFilter"
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
+                            class="block text-xs font-medium text-gray-600 dark:text-gray-300">Status</label>
                         <select id="statusFilter" name="status"
-                            class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                            <option value="semua" {{ request('status') == 'semua' ? 'selected' : '' }}>Semua Status
-                            </option>
-                            <option value="menunggu" {{ request('status') == 'menunggu' ? 'selected' : '' }}>
-                                Menunggu</option>
-                            <option value="diproses" {{ request('status') == 'diproses' ? 'selected' : '' }}>
-                                Diproses</option>
-                            <option value="selesai" {{ request('status') == 'selesai' ? 'selected' : '' }}>Selesai
-                            </option>
-                            <option value="dibatalkan" {{ request('status') == 'dibatalkan' ? 'selected' : '' }}>
-                                Dibatalkan</option>
-                        </select>
-                    </div>
-
-                    {{-- Sales Order Filter --}}
-                    <div>
-                        <label for="salesOrderFilter"
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300">Sales Order</label>
-                        <select id="salesOrderFilter" name="sales_order_id"
-                            class="select2-search mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                            <option value="">Semua Sales Order</option>
-                            @foreach ($salesOrders as $so)
-                                <option value="{{ $so->id }}"
-                                    {{ request('sales_order_id') == $so->id ? 'selected' : '' }}>
-                                    {{ $so->nomor }} - {{ $so->customer->nama ?? $so->customer->company }}</option>
+                            class="mt-1 block w-full py-2 text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:border-primary-500 focus:ring-primary-500">
+                            <option value="semua" {{ $activeStatus == 'semua' ? 'selected' : '' }}>Semua Status</option>
+                            @foreach ($statusCards as $key => [$label])
+                                <option value="{{ $key }}" {{ $activeStatus == $key ? 'selected' : '' }}>{{ $label }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
 
-                    {{-- Gudang Filter --}}
+                    @if (request()->filled('sales_order_id'))
+                        {{-- Tetap menjaga filter SO dari tautan lain (mis. dari halaman Sales Order) --}}
+                        <input type="hidden" name="sales_order_id" value="{{ request('sales_order_id') }}">
+                    @endif
+
                     <div>
                         <label for="gudangFilter"
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300">Gudang</label>
+                            class="block text-xs font-medium text-gray-600 dark:text-gray-300">Gudang</label>
                         <select id="gudangFilter" name="gudang_id"
-                            class="select2-search mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                            class="select2-search mt-1 block w-full py-2 text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:border-primary-500 focus:ring-primary-500">
                             <option value="">Semua Gudang</option>
                             @foreach ($gudangs as $gudang)
                                 <option value="{{ $gudang->id }}"
-                                    {{ request('gudang_id') == $gudang->id ? 'selected' : '' }}>
-                                    {{ $gudang->nama }}</option>
+                                    {{ request('gudang_id') == $gudang->id ? 'selected' : '' }}>{{ $gudang->nama }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
 
-                    {{-- Date Filters --}}
                     <div>
-                        <label for="tanggal_awal"
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300">Tanggal Awal</label>
-                        <input type="date" id="tanggal_awal" name="tanggal_awal"
-                            value="{{ request('tanggal_awal') }}"
-                            class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                    </div>
-
-                    <div>
-                        <label for="tanggal_akhir"
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300">Tanggal Akhir</label>
-                        <input type="date" id="tanggal_akhir" name="tanggal_akhir"
-                            value="{{ request('tanggal_akhir') }}"
-                            class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                    </div>
-
-                    {{-- Filter Actions --}}
-                    <div class="col-span-1 sm:col-span-2 flex items-end">
-                        <div class="flex space-x-3">
-                            <a href="{{ route('inventaris.permintaan-barang.index') }}"
-                                class="inline-flex items-center px-4 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:hover:bg-gray-600 transition-all duration-300">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="-ml-0.5 mr-2 h-4 w-4" fill="none"
-                                    viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                </svg>
-                                Reset
-                            </a>
-                            <button type="submit"
-                                class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-all duration-300 transform hover:scale-105">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="-ml-0.5 mr-2 h-4 w-4" fill="none"
-                                    viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-                                </svg>
-                                Terapkan Filter
-                            </button>
+                        <label for="periodeFilter"
+                            class="block text-xs font-medium text-gray-600 dark:text-gray-300">Periode</label>
+                        @php
+                            $periodeAwal = request('tanggal_awal');
+                            $periodeAkhir = request('tanggal_akhir');
+                            $periodeLabel = '';
+                            if ($periodeAwal || $periodeAkhir) {
+                                $periodeLabel = ($periodeAwal ? \Carbon\Carbon::parse($periodeAwal)->format('d/m/Y') : '...')
+                                    . ' - ' . ($periodeAkhir ? \Carbon\Carbon::parse($periodeAkhir)->format('d/m/Y') : '...');
+                            }
+                        @endphp
+                        <div class="relative mt-1">
+                            <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
+                                fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                            <input type="text" id="periodeFilter" readonly autocomplete="off"
+                                value="{{ $periodeLabel }}" placeholder="Semua tanggal"
+                                class="block w-full pl-9 pr-3 py-2 text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:border-primary-500 focus:ring-primary-500 cursor-pointer bg-white">
                         </div>
+                        <input type="hidden" id="tanggal_awal" name="tanggal_awal" value="{{ $periodeAwal }}">
+                        <input type="hidden" id="tanggal_akhir" name="tanggal_akhir" value="{{ $periodeAkhir }}">
+                    </div>
+
+                    <div class="sm:col-span-2 lg:col-span-4 flex items-end justify-end gap-2">
+                        <a href="{{ route('inventaris.permintaan-barang.index') }}"
+                            class="inline-flex items-center px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors">
+                            Reset
+                        </a>
+                        <button type="submit"
+                            class="inline-flex items-center px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-sm font-medium text-white shadow-sm transition-colors">
+                            Terapkan Filter
+                        </button>
                     </div>
                 </form>
             </div>
         </div>
 
-        {{-- Main Content Area --}}
-        <div
-            class="bg-white dark:bg-gray-800 overflow-hidden shadow-md sm:rounded-xl border border-gray-200 dark:border-gray-700">
-            <div class="p-6">
-                <div
-                    class="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center bg-gray-50 dark:bg-gray-700/50 p-4 rounded-lg">
-                    <div>
-                        <h3 class="text-lg font-semibold text-gray-800 dark:text-white">Daftar Permintaan Barang</h3>
-                        <p class="text-sm text-gray-600 dark:text-gray-400 mt-1">Total:
-                            {{ $permintaanBarang->total() }} permintaan</p>
-                    </div>
-                    <div class="mt-3 sm:mt-0 w-full sm:w-auto flex flex-col sm:flex-row gap-2">
-                        <div class="relative">
-                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                <svg class="h-5 w-5 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none"
-                                    viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                </svg>
-                            </div>
-                            <input type="text" id="quickSearch"
-                                class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md leading-5 bg-white placeholder-gray-500 focus:outline-none focus:placeholder-gray-400 focus:ring-1 focus:ring-primary-500 focus:border-primary-500 sm:text-sm dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white"
-                                placeholder="Cari cepat...">
-                        </div>
-                    </div>
+        {{-- Daftar Permintaan Barang --}}
+        <div class="rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-700">
+                <div>
+                    <h2 class="text-base font-semibold text-gray-900 dark:text-white">Daftar Permintaan Barang</h2>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                        {{ number_format($permintaanBarang->total(), 0, ',', '.') }} permintaan</p>
                 </div>
-                <div id="table-container"
-                    class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-                    @include('inventaris.permintaan_barang._table')
+                <div class="relative">
+                    <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
+                        xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                        stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <input type="text" id="quickSearch"
+                        class="block w-full sm:w-64 pl-9 pr-3 py-2 text-sm rounded-lg border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:border-primary-500 focus:ring-primary-500"
+                        placeholder="Cari di halaman ini...">
                 </div>
-                <div class="mt-6" id="pagination-container">
-                    {{ $permintaanBarang->links() }}
-                </div>
+            </div>
+            <div id="table-container" class="overflow-x-auto">
+                @include('inventaris.permintaan_barang._table')
+            </div>
+            <div class="px-4 py-3 border-t border-gray-100 dark:border-gray-700" id="pagination-container">
+                {{ $permintaanBarang->links('vendor.pagination.tailwind-custom') }}
             </div>
         </div>
     </div> <!-- Modal: Auto Create Permintaan Barang -->
@@ -393,7 +243,7 @@
                                     id="modal-title"> Otomatis Buat Permintaan Barang </h3>
                                 <div id="modal-content-container">
                                     @if (isset($pendingSalesOrders) && count($pendingSalesOrders) == 0)
-                                        <div class="rounded-md bg-yellow-50 dark:bg-yellow-900/30 p-4 mb-4 mt-4">
+                                        <div class="rounded-md bg-amber-50 dark:bg-yellow-900/30 p-4 mb-4 mt-4">
                                             <div class="flex">
                                                 <div class="flex-shrink-0">
                                                     <svg class="h-5 w-5 text-yellow-400"
@@ -445,7 +295,7 @@
                                                 </option>
                                             @endforeach
                                         </select> </div>
-                                    <div class="rounded-md bg-blue-50 dark:bg-blue-900/30 p-4">
+                                    <div class="rounded-md bg-blue-50/80 dark:bg-blue-900/30 p-4">
                                         <div class="flex">
                                             <div class="flex-shrink-0"> <svg class="h-5 w-5 text-blue-400"
                                                     xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"
@@ -608,9 +458,57 @@
                         console.warn('Select2 plugin not loaded properly');
                     }
 
-                    // Initialize DateRangePicker if needed
+                    // Filter periode: satu input date range -> hidden tanggal_awal & tanggal_akhir
                     if ($.fn && $.fn.daterangepicker && typeof moment !== 'undefined') {
-                        // Add any date range picker initialization here if needed
+                        const $periode = $('#periodeFilter');
+                        const $awal = $('#tanggal_awal');
+                        const $akhir = $('#tanggal_akhir');
+
+                        if ($periode.length) {
+                            $periode.daterangepicker({
+                                autoUpdateInput: false,
+                                startDate: $awal.val() ? moment($awal.val()) : moment().startOf('month'),
+                                endDate: $akhir.val() ? moment($akhir.val()) : moment(),
+                                opens: 'left',
+                                showDropdowns: true,
+                                alwaysShowCalendars: true,
+                                ranges: {
+                                    'Hari ini': [moment(), moment()],
+                                    'Kemarin': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+                                    '7 hari terakhir': [moment().subtract(6, 'days'), moment()],
+                                    '30 hari terakhir': [moment().subtract(29, 'days'), moment()],
+                                    'Bulan ini': [moment().startOf('month'), moment().endOf('month')],
+                                    'Bulan lalu': [moment().subtract(1, 'month').startOf('month'), moment()
+                                        .subtract(1, 'month').endOf('month')
+                                    ],
+                                },
+                                locale: {
+                                    format: 'DD/MM/YYYY',
+                                    separator: ' - ',
+                                    applyLabel: 'Terapkan',
+                                    cancelLabel: 'Hapus',
+                                    customRangeLabel: 'Pilih tanggal',
+                                    daysOfWeek: ['Mg', 'Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb'],
+                                    monthNames: ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+                                        'Agustus', 'September', 'Oktober', 'November', 'Desember'
+                                    ],
+                                    firstDay: 1
+                                }
+                            });
+
+                            $periode.on('apply.daterangepicker', function(ev, picker) {
+                                $periode.val(picker.startDate.format('DD/MM/YYYY') + ' - ' + picker.endDate
+                                    .format('DD/MM/YYYY'));
+                                $awal.val(picker.startDate.format('YYYY-MM-DD'));
+                                $akhir.val(picker.endDate.format('YYYY-MM-DD'));
+                            });
+
+                            $periode.on('cancel.daterangepicker', function() {
+                                $periode.val('');
+                                $awal.val('');
+                                $akhir.val('');
+                            });
+                        }
                     } else {
                         console.warn('DateRangePicker or moment.js not loaded properly');
                     }
@@ -634,7 +532,7 @@
                         // Show a message if no pending sales orders are available
                         if (pendingSalesOrdersCount === 0) {
                             $('#modal-content-container').html(`
-                                <div class="rounded-md bg-yellow-50 dark:bg-yellow-900/30 p-4 mb-4">
+                                <div class="rounded-md bg-amber-50 dark:bg-yellow-900/30 p-4 mb-4">
                                     <div class="flex">
                                         <div class="flex-shrink-0">
                                             <svg class="h-5 w-5 text-yellow-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
