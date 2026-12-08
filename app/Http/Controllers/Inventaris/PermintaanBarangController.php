@@ -149,62 +149,73 @@ class PermintaanBarangController extends Controller
      */
     private function getPendingSalesOrders()
     {
-        // Ambil sales order yang sudah disetujui, belum selesai pengirimannya, dan belum memiliki permintaan barang
-
-        // Ambil hanya sales_order_id yang tidak null
-        $processedSalesOrderIds = PermintaanBarang::whereIn('status', ['menunggu', 'diproses', 'selesai'])
+        // SO muncul selama masih ada barang yang belum dikirim dan belum tercakup permintaan barang yang AKTIF.
+        // PB "selesai" dan DO "diterima" tidak lagi memblokir: SO pengiriman sebagian / PB selesai tanpa
+        // pengiriman tetap bisa dibuatkan permintaan barang untuk sisa barangnya.
+        $activeSalesOrderIds = PermintaanBarang::whereIn('status', ['menunggu', 'diproses'])
             ->whereNotNull('sales_order_id')
             ->pluck('sales_order_id')
+            ->unique()
             ->toArray();
-
-        // Juga exclude sales order yang sudah memiliki DO yang diterima (selesai)
-        $completedDeliveryOrderIds = \App\Models\DeliveryOrder::where('status', 'diterima')
-            ->pluck('sales_order_id')
-            ->toArray();
-
-        $excludeSalesOrderIds = array_unique(array_merge($processedSalesOrderIds, $completedDeliveryOrderIds));
 
         $salesOrders = SalesOrder::with(['details.produk', 'customer'])
             ->whereIn('status_pengiriman', ['belum_dikirim', 'sebagian'])
-            ->whereNotIn('id', $excludeSalesOrderIds)
+            ->whereNotIn('id', $activeSalesOrderIds)
             ->orderBy('tanggal', 'desc')
             ->get();
 
-        // Debug log jika sales order baru tidak ditemukan
-        if ($salesOrders->isEmpty()) {
-            Log::info('getPendingSalesOrders: Tidak ada sales order yang memenuhi filter', [
-                'processedSalesOrderIds' => $processedSalesOrderIds,
-                'all_sales_orders' => SalesOrder::pluck('id', 'nomor')->toArray(),
-            ]);
-        }
-
-
         return $salesOrders->map(function ($salesOrder) {
-            // Filter to only include items that need processing (physical products with remaining quantity)
-            $validProducts = $salesOrder->details->filter(function ($detail) {
-                // Only include physical products (not services)
-                if ($detail->produk->tipe === 'jasa') {
-                    return false;
-                }
+            $sisaItem = $this->getSisaItemSalesOrder($salesOrder);
 
-                // Check if there's quantity remaining to be shipped
-                return ($detail->quantity - $detail->quantity_terkirim) > 0;
-            });
-
-            if ($validProducts->count() > 0) {
-                return [
-                    'id' => $salesOrder->id,
-                    'nomor' => $salesOrder->nomor,
-                    'tanggal' => $salesOrder->tanggal,
-                    'customer_nama' => $salesOrder->customer->nama ?? $salesOrder->customer->company,
-                    'jumlah_item' => $validProducts->count(),
-                    'status_pengiriman' => $salesOrder->status_pengiriman,
-                ];
+            if ($sisaItem->isEmpty()) {
+                return null;
             }
-            return null;
+
+            return [
+                'id' => $salesOrder->id,
+                'nomor' => $salesOrder->nomor,
+                'tanggal' => $salesOrder->tanggal,
+                'customer_nama' => optional($salesOrder->customer)->company ?: (optional($salesOrder->customer)->nama ?? '-'),
+                'jumlah_item' => $sisaItem->count(),
+                'status_pengiriman' => $salesOrder->status_pengiriman,
+            ];
         })
             ->filter() // Remove null values
             ->values(); // Reset array indexes
+    }
+
+    /**
+     * Item SO yang masih punya sisa qty untuk dikirim, sebagai [detail, sisa].
+     *
+     * Sisa per baris = qty SO - qty terkirim, dibatasi sisa total produk yang sama di SO itu.
+     * Ini menangani produk yang muncul di lebih dari satu baris (mis. item biasa + isi bundle),
+     * karena qty terkirimnya bisa tercatat seluruhnya di satu baris saja.
+     * Item tanpa produk atau bertipe jasa dilewati.
+     */
+    private function getSisaItemSalesOrder(SalesOrder $salesOrder)
+    {
+        $details = $salesOrder->details->filter(
+            fn($detail) => $detail->produk && ($detail->produk->tipe ?? null) !== 'jasa'
+        );
+
+        // Sisa total per produk di SO ini
+        $sisaPerProduk = $details->groupBy('produk_id')->map(fn($rows) => max(
+            0,
+            (float) $rows->sum('quantity') - (float) $rows->sum('quantity_terkirim')
+        ));
+
+        $hasil = collect();
+        foreach ($details as $detail) {
+            $sisaBaris = max(0, (float) $detail->quantity - (float) $detail->quantity_terkirim);
+            $sisa = min($sisaBaris, $sisaPerProduk[$detail->produk_id] ?? 0);
+
+            if ($sisa > 0) {
+                $sisaPerProduk[$detail->produk_id] -= $sisa;
+                $hasil->push(['detail' => $detail, 'sisa' => $sisa]);
+            }
+        }
+
+        return $hasil;
     }
 
     /**
@@ -217,20 +228,27 @@ class PermintaanBarangController extends Controller
             'gudang_id' => 'required|exists:gudang,id',
         ]);
 
+        $salesOrder = SalesOrder::with(['details.produk', 'customer'])->findOrFail($request->sales_order_id);
+
+        // Periksa apakah sudah ada permintaan barang yang belum selesai untuk sales order ini
+        $existingPermintaan = PermintaanBarang::where('sales_order_id', $salesOrder->id)
+            ->whereIn('status', ['menunggu', 'diproses'])
+            ->first();
+
+        if ($existingPermintaan) {
+            return redirect()->route('inventaris.permintaan-barang.show', $existingPermintaan->id)
+                ->with('warning', 'Permintaan barang untuk Sales Order ini sudah ada dan sedang diproses.');
+        }
+
+        // Hanya sisa barang yang belum dikirim yang diminta
+        $sisaItem = $this->getSisaItemSalesOrder($salesOrder);
+        if ($sisaItem->isEmpty()) {
+            return redirect()->back()
+                ->with('warning', 'Semua barang pada Sales Order ' . $salesOrder->nomor . ' sudah terkirim, tidak ada yang perlu diminta.');
+        }
+
         try {
             DB::beginTransaction();
-
-            $salesOrder = SalesOrder::with(['details.produk', 'customer'])->findOrFail($request->sales_order_id);
-
-            // Periksa apakah sudah ada permintaan barang yang belum selesai untuk sales order ini
-            $existingPermintaan = PermintaanBarang::where('sales_order_id', $salesOrder->id)
-                ->whereIn('status', ['menunggu', 'diproses'])
-                ->first();
-
-            if ($existingPermintaan) {
-                return redirect()->route('inventaris.permintaan-barang.show', $existingPermintaan->id)
-                    ->with('warning', 'Permintaan barang untuk Sales Order ini sudah ada dan sedang diproses.');
-            }
 
             // Buat permintaan barang baru
             $permintaanBarang = PermintaanBarang::create([
@@ -247,20 +265,9 @@ class PermintaanBarangController extends Controller
                 'updated_by' => Auth::id(),
             ]);
 
-            // Buat detail permintaan barang untuk setiap item di sales order
-            foreach ($salesOrder->details as $soDetail) {
-                // Lewati jika tipe produk adalah jasa
-                if ($soDetail->produk->tipe === 'jasa') {
-                    continue;
-                }
-
-                // Hitung sisa jumlah yang perlu dikirim
-                $remainingQty = $soDetail->quantity - $soDetail->quantity_terkirim;
-
-                // Lewati jika sudah tidak ada sisa yang perlu dikirim
-                if ($remainingQty <= 0) {
-                    continue;
-                }
+            // Buat detail permintaan barang untuk setiap item SO yang masih punya sisa qty
+            foreach ($sisaItem as ['detail' => $soDetail, 'sisa' => $remainingQty]) {
+                // $remainingQty = sisa qty yang perlu dikirim (lihat getSisaItemSalesOrder)
 
                 // Cek stok tersedia di gudang
                 $stokTersedia = StokProduk::where('produk_id', $soDetail->produk_id)
@@ -336,38 +343,33 @@ class PermintaanBarangController extends Controller
             'gudang_id' => 'required|exists:gudang,id',
         ]);
 
+        $salesOrder = SalesOrder::with(['details.produk', 'customer'])->findOrFail($request->sales_order_id);
+
+        // Periksa apakah sudah ada permintaan barang yang belum selesai untuk sales order ini
+        $existingPermintaan = PermintaanBarang::where('sales_order_id', $salesOrder->id)
+            ->whereIn('status', ['menunggu', 'diproses'])
+            ->first();
+
+        if ($existingPermintaan) {
+            return response()->json([
+                'status' => 'warning',
+                'message' => 'Permintaan barang untuk Sales Order ini sudah ada dan sedang diproses.',
+                'redirect' => route('inventaris.permintaan-barang.show', $existingPermintaan->id)
+            ]);
+        }
+
+        // Hanya sisa barang yang belum dikirim yang diminta. Qty yang sudah dikirim lewat DO
+        // (quantity_terkirim) tidak ikut, jadi SO yang dikirim sebagian aman diproses tanpa duplikasi.
+        $sisaItem = $this->getSisaItemSalesOrder($salesOrder);
+        if ($sisaItem->isEmpty()) {
+            return response()->json([
+                'status' => 'warning',
+                'message' => 'Semua barang pada Sales Order ' . $salesOrder->nomor . ' sudah terkirim, tidak ada yang perlu diminta.',
+            ]);
+        }
+
         try {
             DB::beginTransaction();
-
-            $salesOrder = SalesOrder::with(['details.produk', 'customer'])->findOrFail($request->sales_order_id);
-
-            // Periksa apakah sudah ada permintaan barang yang belum selesai untuk sales order ini
-            $existingPermintaan = PermintaanBarang::where('sales_order_id', $salesOrder->id)
-                ->whereIn('status', ['menunggu', 'diproses'])
-                ->first();
-
-            if ($existingPermintaan) {
-                return response()->json([
-                    'status' => 'warning',
-                    'message' => 'Permintaan barang untuk Sales Order ini sudah ada dan sedang diproses.',
-                    'redirect' => route('inventaris.permintaan-barang.show', $existingPermintaan->id)
-                ]);
-            }
-
-            // Periksa apakah sudah ada delivery order yang dikirim untuk sales order ini
-            $existingDeliveryOrders = \App\Models\DeliveryOrder::where('sales_order_id', $salesOrder->id)
-                ->whereIn('status', ['dikirim', 'diterima'])
-                ->whereNull('permintaan_barang_id') // Hanya DO yang tidak terkait permintaan barang
-                ->get();
-
-            if ($existingDeliveryOrders->count() > 0) {
-                $doNumbers = $existingDeliveryOrders->pluck('nomor')->join(', ');
-                return response()->json([
-                    'status' => 'warning',
-                    'message' => 'Sales Order ini sudah memiliki Delivery Order yang dikirim: ' . $doNumbers . '. ' .
-                        'Tidak dapat membuat Permintaan Barang baru untuk menghindari duplikasi pengiriman.',
-                ]);
-            }
 
             // Buat permintaan barang baru
             $permintaanBarang = PermintaanBarang::create([
@@ -412,19 +414,8 @@ class PermintaanBarangController extends Controller
             $produkCount = 0;
             $produkNotAvailable = [];
 
-            foreach ($salesOrder->details as $soDetail) {
-                // Lewati jika tipe produk adalah jasa
-                if ($soDetail->produk->tipe === 'jasa') {
-                    continue;
-                }
-
-                // Hitung sisa jumlah yang perlu dikirim
-                $remainingQty = $soDetail->quantity - $soDetail->quantity_terkirim;
-
-                // Lewati jika sudah tidak ada sisa yang perlu dikirim
-                if ($remainingQty <= 0) {
-                    continue;
-                }
+            foreach ($sisaItem as ['detail' => $soDetail, 'sisa' => $remainingQty]) {
+                // $remainingQty = sisa qty yang perlu dikirim (lihat getSisaItemSalesOrder)
 
                 $produkCount++;
 
