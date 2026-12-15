@@ -191,7 +191,30 @@
         </div>
 
         {{-- Daftar Permintaan Barang --}}
-        <div class="rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
+        {{-- handlePaginationClick dipanggil oleh template vendor.pagination.tailwind-custom --}}
+        <div x-data="{
+            loading: false,
+            async handlePaginationClick(url) {
+                if (!url || this.loading) return;
+                this.loading = true;
+                try {
+                    const response = await fetch(url, {
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+                    });
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    const data = await response.json();
+                    document.getElementById('table-container').innerHTML = data.table_html;
+                    document.getElementById('pagination-container').innerHTML = data.pagination_html;
+                    window.history.pushState({}, '', url);
+                    this.$el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } catch (e) {
+                    window.location.href = url;
+                } finally {
+                    this.loading = false;
+                }
+            }
+        }" @popstate.window="window.location.reload()"
+            class="rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-700">
                 <div>
                     <h2 class="text-base font-semibold text-gray-900 dark:text-white">Daftar Permintaan Barang</h2>
@@ -210,7 +233,8 @@
                         placeholder="Cari di halaman ini...">
                 </div>
             </div>
-            <div id="table-container" class="overflow-x-auto">
+            <div id="table-container" class="overflow-x-auto transition-opacity"
+                :class="loading ? 'opacity-50 pointer-events-none' : ''">
                 @include('inventaris.permintaan_barang._table')
             </div>
             <div class="px-4 py-3 border-t border-gray-100 dark:border-gray-700" id="pagination-container">
