@@ -835,15 +835,9 @@ class PDFTemplateService
                 $pdf->Cell(20, $coords['items_line_height'], $detail->satuan->nama ?? 'PCS', 0, 0, 'L');
 
                 $currentY += $coords['items_line_height'];
-            }            // Catatan jika ada
-            if ($deliveryOrder->catatan && $currentY < $maxItemsY) {
-                $catatanY = $currentY + 8;
-                if ($catatanY < $templateSize['height'] * 0.9) {
-                    $pdf->SetXY($coords['customer_x'], $catatanY);
-                    $maxCatatanWidth = $templateSize['width'] * 0.7;
-                    $pdf->MultiCell($maxCatatanWidth, 4, 'Catatan: ' . $deliveryOrder->catatan, 0, 'L');
-                }
             }
+
+            // Catatan DO bersifat internal, sengaja tidak dicetak
 
             return $pdf;
         } catch (\Exception $e) {

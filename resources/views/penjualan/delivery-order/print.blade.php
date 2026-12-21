@@ -396,13 +396,7 @@
             </tbody>
         </table>
 
-        <!-- Notes Section -->
-        <div class="notes-section">
-            <div class="notes-title">Catatan:</div>
-            <div class="notes-content">
-                {{ $deliveryOrder->catatan ?? '-' }}
-            </div>
-        </div>
+        {{-- Catatan DO bersifat internal, sengaja tidak dicetak --}}
 
         <!-- Signature Section -->
         <div class="signature-section">

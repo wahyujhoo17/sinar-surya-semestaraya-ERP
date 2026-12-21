@@ -493,11 +493,9 @@
                             </div>
 
                             <div>
-                                <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400">Keterangan</h3>
+                                <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400">Catatan</h3>
                                 <div
-                                    class="mt-2 p-4 bg-gray-50 dark:bg-gray-700/30 rounded-lg text-sm text-gray-700 dark:text-gray-300">
-                                    {{ $deliveryOrder->keterangan ?: 'Tidak ada keterangan' }}
-                                </div>
+                                    class="mt-2 p-4 bg-gray-50 dark:bg-gray-700/30 rounded-lg text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line">{{ $deliveryOrder->catatan ?: 'Tidak ada catatan' }}</div>
                             </div>
                         </div>
                     </div>

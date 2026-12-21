@@ -147,9 +147,7 @@ class DeliveryOrderController extends Controller
             }
         }
 
-        $salesOrders = SalesOrder::where('status_pengiriman', '!=', 'dikirim')
-            ->orderBy('tanggal', 'desc')
-            ->get();
+        $tanpaSo = $request->has('tanpa_so');
 
         $customers = Customer::orderBy('nama')->get();
         $gudangs = Gudang::where('is_active', true)->orderBy('nama')->get();
@@ -161,14 +159,12 @@ class DeliveryOrderController extends Controller
         $prefix = get_document_prefix('delivery_order') . '-' . Carbon::now()->format('Ymd') . '-';
         $nomor = $prefix . $newNumber;
 
-        $tanpaSo = $request->has('tanpa_so');
-        $produks = \App\Models\Produk::with('satuan')->where('is_active', true)->get();
-        $satuans = \App\Models\Satuan::all();
-        
-        $bundles = \App\Models\ProductBundle::where('is_active', true)->orderBy('nama')->get();
         if ($tanpaSo) {
+            $produks = \App\Models\Produk::where('is_active', true)->get();
+            $satuans = \App\Models\Satuan::all();
+            $bundles = \App\Models\ProductBundle::where('is_active', true)->orderBy('nama')->get();
+
             return view('penjualan.delivery-order.create_tanpa_so', compact(
-                'salesOrders',
                 'customers',
                 'gudangs',
                 'nomor',
@@ -177,6 +173,11 @@ class DeliveryOrderController extends Controller
                 'bundles'
             ));
         }
+
+        $salesOrders = SalesOrder::with('customer:id,nama,company')
+            ->where('status_pengiriman', '!=', 'dikirim')
+            ->orderBy('tanggal', 'desc')
+            ->get();
 
         return view('penjualan.delivery-order.create', compact(
             'salesOrders',
@@ -432,14 +433,10 @@ class DeliveryOrderController extends Controller
     public function edit($id)
     {
         $deliveryOrder = DeliveryOrder::with([
-            'salesOrder.details.produk',
-            'salesOrder.details.satuan',
-            'salesOrder.details.parentDetail.produk',
-            'salesOrder.details.childDetails.produk',
-            'customer',
-            'gudang',
+            'salesOrder',
             'details.produk',
-            'details.satuan'
+            'details.satuan',
+            'details.salesOrderDetail'
         ])->findOrFail($id);
 
         // Can only edit in draft status
@@ -448,21 +445,16 @@ class DeliveryOrderController extends Controller
                 ->with('error', 'Tidak dapat mengedit Delivery Order yang sudah diproses atau selesai!');
         }
 
-        $salesOrders = SalesOrder::where('status_pengiriman', '!=', 'dikirim')
-            ->orderBy('tanggal', 'desc')
-            ->get();
-
         $customers = Customer::orderBy('nama')->get();
         $gudangs = Gudang::where('is_active', true)->orderBy('nama')->get();
 
         if (!$deliveryOrder->sales_order_id) {
-            $produks = \App\Models\Produk::with('satuan')->where('is_active', true)->get();
+            $produks = \App\Models\Produk::where('is_active', true)->get();
             $satuans = \App\Models\Satuan::all();
             $bundles = \App\Models\ProductBundle::where('is_active', true)->orderBy('nama')->get();
             
             return view('penjualan.delivery-order.edit_tanpa_so', compact(
                 'deliveryOrder',
-                'salesOrders',
                 'customers',
                 'gudangs',
                 'produks',
@@ -473,7 +465,6 @@ class DeliveryOrderController extends Controller
 
         return view('penjualan.delivery-order.edit', compact(
             'deliveryOrder',
-            'salesOrders',
             'customers',
             'gudangs'
         ));
@@ -562,10 +553,13 @@ class DeliveryOrderController extends Controller
                 'customer_id' => $validatedData['customer_id'],
                 'gudang_id' => $validatedData['gudang_id'],
                 'alamat_pengiriman' => $validatedData['alamat_pengiriman'],
-                'catatan' => $validatedData['catatan'] ?? null,
+                // Pertahankan catatan lama jika field tidak terkirim; tetap bisa dikosongkan oleh pengguna
+                'catatan' => array_key_exists('catatan', $validatedData)
+                    ? $validatedData['catatan']
+                    : $deliveryOrder->catatan,
             ]);
 
-            $salesOrder = !empty($validatedData['sales_order_id']) ? SalesOrder::find($validatedData['sales_order_id']) : null;
+            $salesOrder =!empty($validatedData['sales_order_id']) ? SalesOrder::find($validatedData['sales_order_id']) : null;
             $existingDetailIds = $deliveryOrder->details()->pluck('id')->toArray();
             $processedDetailIds = [];
             $addedDetailsCount = 0;
