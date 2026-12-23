@@ -137,6 +137,7 @@ class PembayaranHutangController extends Controller
             // Load all unpaid POs for this supplier
             $availablePurchaseOrders = PurchaseOrder::where('supplier_id', $po->supplier_id)
                 ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian'])
+                ->where('status', '!=', 'dibatalkan')
                 ->orderBy('tanggal', 'asc')
                 ->get();
         } elseif ($request->has('supplier_id')) {
@@ -144,6 +145,7 @@ class PembayaranHutangController extends Controller
             if ($selectedSupplier) {
                 $availablePurchaseOrders = PurchaseOrder::where('supplier_id', $selectedSupplier->id)
                     ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian'])
+                    ->where('status', '!=', 'dibatalkan')
                     ->orderBy('tanggal', 'asc')
                     ->get();
             }
@@ -254,6 +256,13 @@ class PembayaranHutangController extends Controller
                     DB::rollBack();
                     return back()->withInput()->withErrors([
                         'allocations' => "Purchase Order ID #{$poId} tidak ditemukan atau bukan milik supplier ini."
+                    ]);
+                }
+
+                if ($poItem->status === 'dibatalkan') {
+                    DB::rollBack();
+                    return back()->withInput()->withErrors([
+                        'allocations' => "Purchase Order {$poItem->nomor} sudah dibatalkan dan tidak bisa dibayar."
                     ]);
                 }
 

@@ -17,6 +17,7 @@ class PurchaseOrderController extends Controller
     {
         $purchaseOrders = PurchaseOrder::where('supplier_id', $supplierId)
             ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian'])
+            ->where('status', '!=', 'dibatalkan')
             ->orderBy('tanggal', 'asc')
             ->get();
 

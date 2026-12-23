@@ -154,7 +154,9 @@ class DashboardController extends Controller
 
         // Financial Overview
         $totalPiutang = Invoice::where('status', 'belum_bayar')->sum('total');
-        $totalHutang = PurchaseOrder::where('status_pembayaran', 'belum_bayar')->sum('total');
+        $totalHutang = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
+            ->where('status', '!=', 'dibatalkan')
+            ->sum('total');
 
         // Sales Performance
         $penjualanBulanIni = Invoice::whereMonth('tanggal', now()->month)
@@ -259,6 +261,7 @@ class DashboardController extends Controller
                 ->sum('total');
             $expense = PurchaseOrder::whereMonth('tanggal', $month->month)
                 ->whereYear('tanggal', $month->year)
+                ->whereNotIn('status', ['draft', 'dibatalkan'])
                 ->sum('total');
 
             $monthlyFinancial[] = [
@@ -533,6 +536,7 @@ class DashboardController extends Controller
             ->leftJoin('purchase_order', 'supplier.id', '=', 'purchase_order.supplier_id')
             ->whereMonth('purchase_order.tanggal', now()->month)
             ->whereYear('purchase_order.tanggal', now()->year)
+            ->where('purchase_order.status', '!=', 'dibatalkan')
             ->groupBy('supplier.id', 'supplier.nama')
             ->orderBy('total_pembelian', 'desc')
             ->limit(5)
@@ -540,6 +544,7 @@ class DashboardController extends Controller
 
         // Outstanding purchase orders
         $poBelumLunas = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
+            ->where('status', '!=', 'dibatalkan')
             ->with('supplier')
             ->orderBy('tanggal')
             ->limit(10)
@@ -774,7 +779,9 @@ class DashboardController extends Controller
         // === Modul Keuangan ===
         // Ringkasan piutang & hutang
         $totalPiutang = Invoice::where('status', 'belum_bayar')->sum('total');
-        $totalHutang = PurchaseOrder::where('status_pembayaran', 'belum_bayar')->sum('total');
+        $totalHutang = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
+            ->where('status', '!=', 'dibatalkan')
+            ->sum('total');
 
         // Multi-termin pembayaran jatuh tempo - sesuaikan dengan struktur Invoice
         $terminJatuhTempo = Invoice::where('status', 'belum_bayar')
@@ -1228,6 +1235,7 @@ class DashboardController extends Controller
 
         // Purchase Order belum lunas
         $poBelumLunas = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
+            ->where('status', '!=', 'dibatalkan')
             ->with('supplier')
             ->orderBy('tanggal')
             ->get();

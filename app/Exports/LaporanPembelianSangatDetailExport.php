@@ -52,7 +52,7 @@ class LaporanPembelianSangatDetailExport implements FromView, WithTitle, WithSty
                 ) as total_bayar')
             )
             ->whereBetween('purchase_order.tanggal', [$tanggalAwal, $tanggalAkhir])
-            ->where('purchase_order.status', '!=', 'draft');
+            ->whereNotIn('purchase_order.status', ['draft', 'dibatalkan']);
 
         // Filter berdasarkan supplier
         if ($supplierId) {

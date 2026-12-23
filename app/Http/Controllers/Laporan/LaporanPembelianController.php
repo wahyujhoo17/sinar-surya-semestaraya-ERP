@@ -90,7 +90,7 @@ class LaporanPembelianController extends Controller
                 ->join('supplier', 'purchase_order.supplier_id', '=', 'supplier.id')
                 ->leftJoin('users', 'purchase_order.user_id', '=', 'users.id')
                 ->whereBetween('purchase_order.tanggal', [$tanggalAwal, $tanggalAkhir])
-                ->where('purchase_order.status', '!=', 'draft'); // Exclude draft POs
+                ->whereNotIn('purchase_order.status', ['draft', 'dibatalkan']); // Exclude draft POs
 
             // Filter berdasarkan supplier
             if ($supplierId) {
@@ -245,7 +245,7 @@ class LaporanPembelianController extends Controller
         // Base query
         $query = PurchaseOrder::query()
             ->whereBetween('purchase_order.tanggal', [$tanggalAwal, $tanggalAkhir])
-            ->where('purchase_order.status', '!=', 'draft');
+            ->whereNotIn('purchase_order.status', ['draft', 'dibatalkan']);
 
         // Filter berdasarkan supplier
         if ($supplierId) {
@@ -472,7 +472,7 @@ class LaporanPembelianController extends Controller
                 ->join('supplier', 'purchase_order.supplier_id', '=', 'supplier.id')
                 ->leftJoin('users', 'purchase_order.user_id', '=', 'users.id')
                 ->whereBetween('purchase_order.tanggal', [$tanggalAwal, $tanggalAkhir])
-                ->where('purchase_order.status', '!=', 'draft'); // Exclude draft POs
+                ->whereNotIn('purchase_order.status', ['draft', 'dibatalkan']); // Exclude draft POs
 
             // Apply filters
             if ($supplierId) {
@@ -504,7 +504,7 @@ class LaporanPembelianController extends Controller
                         ->join('supplier', 'purchase_order.supplier_id', '=', 'supplier.id')
                         ->leftJoin('users', 'purchase_order.user_id', '=', 'users.id')
                         ->whereBetween('purchase_order.tanggal', [$tanggalAwal, $tanggalAkhir])
-                        ->where('purchase_order.status', '!=', 'draft'); // Exclude draft POs
+                        ->whereNotIn('purchase_order.status', ['draft', 'dibatalkan']); // Exclude draft POs
 
                     // Apply only supplier and search filters, not status_pembayaran
                     if ($supplierId) {
@@ -1063,7 +1063,7 @@ class LaporanPembelianController extends Controller
         $prevEndDate = Carbon::parse($tanggalAwal)->subDay();
 
         $prevData = PurchaseOrder::whereBetween('tanggal', [$prevStartDate, $prevEndDate])
-            ->where('status', '!=', 'draft') // Exclude draft POs
+            ->whereNotIn('status', ['draft', 'dibatalkan']) // Exclude draft & cancelled POs
             ->select(
                 DB::raw('SUM(total) as total_purchases'),
                 DB::raw('COUNT(*) as count_orders'),
