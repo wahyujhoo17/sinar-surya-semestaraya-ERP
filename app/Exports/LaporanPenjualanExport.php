@@ -42,11 +42,7 @@ class LaporanPenjualanExport implements FromView, WithTitle, WithStyles, WithCol
                 'invoice.*',
                 'sales_order.nomor as nomor_so',
                 'sales_order.nomor_po as nomor_po',
-                DB::raw('COALESCE(
-                    (SELECT SUM(pp.jumlah) FROM pembayaran_piutang pp 
-                     WHERE pp.invoice_id = invoice.id), 
-                    0
-                ) as total_bayar'),
+                DB::raw(Invoice::SQL_TOTAL_DIBAYAR . ' as total_bayar'),
                 DB::raw('COALESCE(invoice.kredit_terapkan, 0) as total_retur'),
                 DB::raw('COALESCE(invoice.uang_muka_terapkan, 0) as total_uang_muka'),
                 'invoice.catatan as keterangan',

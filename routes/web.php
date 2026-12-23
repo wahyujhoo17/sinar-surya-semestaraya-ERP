@@ -465,6 +465,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('purchase-order/pr-items', [PurchasingOrderController::class, 'getPurchaseRequestItems'])->name('pembelian.purchasing-order.pr-items');
 
         //PENERIMAAN BARANG
+        Route::post('penerimaan-barang/{id}/batalkan', [PenerimaanBarangController::class, 'batalkan'])->name('penerimaan-barang.batalkan');
         Route::resource('penerimaan-barang', PenerimaanBarangController::class);
 
         // RETUR PEMBELIAN

@@ -550,6 +550,18 @@ class PurchasingOrderController extends Controller
         ])
             ->findOrFail($id);
 
+        // Penerimaan yang masih aktif menahan pembatalan PO; nilainya ditampilkan di konfirmasi
+        $penerimaanAktif = $purchaseOrder->penerimaan->where('status', '!=', 'batal');
+        $nilaiPenerimaan = $penerimaanAktif->isEmpty() ? collect() : \App\Models\JurnalUmum::query()
+            ->where('ref_type', \App\Models\PenerimaanBarang::class)
+            ->whereIn('ref_id', $penerimaanAktif->pluck('id'))
+            ->where('is_posted', true)
+            ->groupBy('ref_id')
+            ->selectRaw('ref_id, SUM(kredit) as nilai')
+            ->pluck('nilai', 'ref_id');
+
+        $pembayaranPo = $purchaseOrder->daftarPembayaran();
+
         // Status information for display
         $statusBgColor = $this->getStatusBackgroundColor($purchaseOrder->status);
         $statusTextColor = $this->getStatusTextColor($purchaseOrder->status);
@@ -561,7 +573,7 @@ class PurchasingOrderController extends Controller
             ->orderBy('created_at', 'asc')
             ->get();
 
-        return view('pembelian.purchase_order.show', compact('purchaseOrder', 'statusBgColor', 'statusTextColor', 'logAktivitas'));
+        return view('pembelian.purchase_order.show', compact('purchaseOrder', 'statusBgColor', 'statusTextColor', 'logAktivitas', 'penerimaanAktif', 'nilaiPenerimaan', 'pembayaranPo'));
     }
 
     /**
@@ -870,6 +882,10 @@ class PurchasingOrderController extends Controller
                 ->with('info', 'PO masih berstatus Draft dan bisa langsung diedit.');
         }
 
+        if ($pesan = $this->pesanPenerimaanAktif($po)) {
+            return back()->with('error', $pesan);
+        }
+
         try {
             DB::beginTransaction();
 
@@ -952,6 +968,19 @@ class PurchasingOrderController extends Controller
     }
 
     /**
+     * PO yang barangnya sudah diterima tidak boleh langsung dibatalkan, karena
+     * stok dan jurnal hutangnya akan tertinggal. Null berarti boleh dibatalkan.
+     */
+    private function pesanPenerimaanAktif(PurchaseOrder $po): ?string
+    {
+        $nomor = $po->penerimaan()->where('status', '!=', 'batal')->pluck('nomor');
+
+        return $nomor->isEmpty()
+            ? null
+            : "{$po->nomor} belum bisa dibatalkan karena barangnya sudah diterima ({$nomor->implode(', ')}). Batalkan penerimaannya terlebih dahulu.";
+    }
+
+    /**
      * Change the status of a purchase order
      */
     public function changeStatus(Request $request, string $id)
@@ -999,6 +1028,11 @@ class PurchasingOrderController extends Controller
                 return redirect()->route('pembelian.purchasing-order.show', $purchaseOrder->id)
                     ->with('error', 'Purchase Order tidak dapat diselesaikan. Barang belum diterima sepenuhnya.');
             }
+        }
+
+        if ($newStatus === 'dibatalkan' && ($pesan = $this->pesanPenerimaanAktif($purchaseOrder))) {
+            return redirect()->route('pembelian.purchasing-order.show', $purchaseOrder->id)
+                ->with('error', $pesan);
         }
 
         // Store previous status for history

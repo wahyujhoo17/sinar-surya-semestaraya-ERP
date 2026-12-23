@@ -153,10 +153,8 @@ class DashboardController extends Controller
         $totalKaryawan = Karyawan::count();
 
         // Financial Overview
-        $totalPiutang = Invoice::where('status', 'belum_bayar')->sum('total');
-        $totalHutang = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
-            ->where('status', '!=', 'dibatalkan')
-            ->sum('total');
+        $totalPiutang = Invoice::totalSisaPiutang();
+        $totalHutang = PurchaseOrder::totalSisaHutang();
 
         // Sales Performance
         $penjualanBulanIni = Invoice::whereMonth('tanggal', now()->month)
@@ -217,30 +215,32 @@ class DashboardController extends Controller
     }
 
     /**
+     * Sisa piutang per kelompok umur invoice (hari sejak tanggal invoice).
+     */
+    private function umurPiutang(): array
+    {
+        $umur = 'DATEDIFF(NOW(), invoice.tanggal)';
+
+        return [
+            '0-30' => Invoice::totalSisaPiutang(Invoice::whereRaw("$umur <= 30")),
+            '31-60' => Invoice::totalSisaPiutang(Invoice::whereRaw("$umur BETWEEN 31 AND 60")),
+            '61-90' => Invoice::totalSisaPiutang(Invoice::whereRaw("$umur BETWEEN 61 AND 90")),
+            '>90' => Invoice::totalSisaPiutang(Invoice::whereRaw("$umur > 90")),
+        ];
+    }
+
+    /**
      * Finance Role Dashboard
      */
     private function financeRoleDashboard()
     {
         // Piutang & hutang berdasarkan umur (aging)
-        $piutangAging = [
-            '0-30' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) <= 30')
-                ->sum('total'),
-            '31-60' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) BETWEEN 31 AND 60')
-                ->sum('total'),
-            '61-90' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) BETWEEN 61 AND 90')
-                ->sum('total'),
-            '>90' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) > 90')
-                ->sum('total'),
-        ];
+        $piutangAging = $this->umurPiutang();
 
         // Faktur yang akan jatuh tempo minggu ini
-        $fakturJatuhTempo = Invoice::where('status', 'belum_bayar')
+        $fakturJatuhTempo = Invoice::masihPiutang()
             ->whereBetween('jatuh_tempo', [now(), now()->addDays(7)])
-            ->with('salesOrder.customer')
+            ->with(['salesOrder.customer', 'pembayaranDetails', 'pembayaranTanpaRincian'])
             ->get();
 
         // Laporan kas & bank
@@ -543,12 +543,15 @@ class DashboardController extends Controller
             ->get();
 
         // Outstanding purchase orders
-        $poBelumLunas = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
-            ->where('status', '!=', 'dibatalkan')
+        $poOutstanding = PurchaseOrder::menimbulkanHutang()
+            ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian'])
+            ->denganSisaHutang()
             ->with('supplier')
             ->orderBy('tanggal')
-            ->limit(10)
-            ->get();
+            ->get()
+            ->filter(fn($po) => $po->sisa_hutang > 0);
+        $jumlahPoBelumLunas = $poOutstanding->count();
+        $poBelumLunas = $poOutstanding->take(10);
 
         // Purchase request statistics
         $purchaseRequestStats = PurchaseRequest::select('status', DB::raw('COUNT(*) as total'))
@@ -565,6 +568,7 @@ class DashboardController extends Controller
             'penerimaanTerbaru',
             'topSuppliers',
             'poBelumLunas',
+            'jumlahPoBelumLunas',
             'purchaseRequestStats'
         ));
     }
@@ -778,13 +782,11 @@ class DashboardController extends Controller
 
         // === Modul Keuangan ===
         // Ringkasan piutang & hutang
-        $totalPiutang = Invoice::where('status', 'belum_bayar')->sum('total');
-        $totalHutang = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
-            ->where('status', '!=', 'dibatalkan')
-            ->sum('total');
+        $totalPiutang = Invoice::totalSisaPiutang();
+        $totalHutang = PurchaseOrder::totalSisaHutang();
 
         // Multi-termin pembayaran jatuh tempo - sesuaikan dengan struktur Invoice
-        $terminJatuhTempo = Invoice::where('status', 'belum_bayar')
+        $terminJatuhTempo = Invoice::masihPiutang()
             ->where('jatuh_tempo', '<=', Carbon::now()->addDays(7))
             ->with('salesOrder.customer')
             ->get();
@@ -937,23 +939,10 @@ class DashboardController extends Controller
     private function financeDashboard()
     {
         // Piutang & hutang berdasarkan umur (aging) - sesuaikan dengan Invoice
-        $piutangAging = [
-            '0-30' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) <= 30')
-                ->sum('total'),
-            '31-60' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) BETWEEN 31 AND 60')
-                ->sum('total'),
-            '61-90' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) BETWEEN 61 AND 90')
-                ->sum('total'),
-            '>90' => Invoice::where('status', 'belum_bayar')
-                ->whereRaw('DATEDIFF(NOW(), tanggal) > 90')
-                ->sum('total'),
-        ];
+        $piutangAging = $this->umurPiutang();
 
         // Faktur yang akan jatuh tempo minggu ini - sesuaikan dengan Invoice
-        $fakturJatuhTempo = Invoice::where('status', 'belum_bayar')
+        $fakturJatuhTempo = Invoice::masihPiutang()
             ->whereBetween('jatuh_tempo', [now(), now()->addDays(7)])
             ->with('salesOrder.customer')
             ->get();
@@ -1178,7 +1167,7 @@ class DashboardController extends Controller
             ->get();
 
         // Invoice belum lunas
-        $invoiceBelumLunas = Invoice::where('status', 'belum_bayar')
+        $invoiceBelumLunas = Invoice::masihPiutang()
             ->with('salesOrder.customer')
             ->orderBy('jatuh_tempo')
             ->get();
@@ -1234,8 +1223,9 @@ class DashboardController extends Controller
             ->get();
 
         // Purchase Order belum lunas
-        $poBelumLunas = PurchaseOrder::where('status_pembayaran', 'belum_bayar')
-            ->where('status', '!=', 'dibatalkan')
+        $poBelumLunas = PurchaseOrder::menimbulkanHutang()
+            ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian'])
+            ->denganSisaHutang()
             ->with('supplier')
             ->orderBy('tanggal')
             ->get();

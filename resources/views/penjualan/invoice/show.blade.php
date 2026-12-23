@@ -756,7 +756,7 @@
                     </div>
 
                     {{-- Potongan dan sisa tagihan --}}
-                    @if ($invoice->uang_muka_terapkan > 0 || $invoice->kredit_terapkan > 0 || $invoice->pembayaranPiutang->count() > 0)
+                    @if ($invoice->uang_muka_terapkan > 0 || $invoice->kredit_terapkan > 0 || $daftarPembayaran->isNotEmpty())
                         <div class="border-t border-gray-200 dark:border-gray-600 pt-3 mt-3">
                             <h4 class="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">Potongan &
                                 Pembayaran</h4>
@@ -777,11 +777,11 @@
                                 </div>
                             @endif
 
-                            @if ($invoice->pembayaranPiutang->count() > 0)
+                            @if ($daftarPembayaran->isNotEmpty())
                                 <div class="flex justify-between">
                                     <span class="text-purple-600 dark:text-purple-400">Total Pembayaran</span>
                                     <span class="font-medium text-purple-600 dark:text-purple-400">- Rp
-                                        {{ number_format($invoice->pembayaranDetails()->sum('jumlah'), 0, ',', '.') }}</span>
+                                        {{ number_format($daftarPembayaran->sum('jumlah'), 0, ',', '.') }}</span>
                                 </div>
                             @endif
                         </div>
@@ -881,7 +881,7 @@
         @endif
 
         <!-- Payment History -->
-        @if ($invoice->pembayaranPiutang->count() > 0)
+        @if ($daftarPembayaran->isNotEmpty())
             <div
                 class="bg-white dark:bg-gray-800 shadow-sm rounded-lg border border-gray-200 dark:border-gray-700 card mt-6">
                 <div class="p-6 border-b border-gray-200 dark:border-gray-700">
@@ -928,9 +928,9 @@
                                     $no = 1;
                                     $totalPembayaran = 0;
                                 @endphp
-                                @foreach ($invoice->pembayaranPiutang as $pembayaran)
+                                @foreach ($daftarPembayaran as $pembayaran)
                                     @php
-                                        $allocatedAmount = $pembayaran->pivot->jumlah ?? $pembayaran->jumlah;
+                                        $allocatedAmount = $pembayaran->jumlah;
                                         $totalPembayaran += $allocatedAmount;
                                     @endphp
                                     <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
@@ -944,7 +944,7 @@
                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
                                             {{ $pembayaran->no_referensi ?? '-' }}</td>
                                         <td class="px-6 py-4 text-sm text-gray-900 dark:text-white">
-                                            {{ $pembayaran->pivot->catatan ?? ($pembayaran->catatan ?? '-') }}</td>
+                                            {{ $pembayaran->catatan ?? '-' }}</td>
                                         <td
                                             class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium text-green-600 dark:text-green-400">
                                             Rp {{ number_format($allocatedAmount, 0, ',', '.') }}

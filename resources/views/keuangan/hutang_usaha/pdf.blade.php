@@ -321,7 +321,7 @@
                         $totalRetur += $po->total_retur;
 
                         // Get all payments sorted by date descending
-                        $allPayments = $po->pembayaran()->orderBy('tanggal', 'desc')->get();
+                        $allPayments = $po->daftarPembayaran()->sortByDesc('tanggal');
                     @endphp
                     <tr>
                         <td class="text-center">{{ $index + 1 }}</td>

@@ -164,9 +164,7 @@ class SalesOrder extends Model
     {
         $payments = collect();
         foreach ($this->invoices as $invoice) {
-            if ($invoice->pembayaranPiutang) {
-                $payments = $payments->merge($invoice->pembayaranPiutang);
-            }
+            $payments = $payments->concat($invoice->daftarPembayaran());
         }
         return $payments;
     }

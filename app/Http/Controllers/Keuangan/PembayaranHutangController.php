@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\PembayaranHutang;
 use App\Models\PembayaranHutangDetail;
 use App\Models\PurchaseOrder;
-use App\Models\ReturPembelian;
 use App\Models\Supplier;
 use App\Models\Kas;
 use App\Models\RekeningBank;
@@ -41,26 +40,7 @@ class PembayaranHutangController extends Controller
      */
     private function updatePurchaseOrderStatus(PurchaseOrder $po)
     {
-        $totalPayments = $po->pembayaranDetails()->sum('jumlah');
-
-        $returPembelian = ReturPembelian::where('purchase_order_id', $po->id)
-            ->where('status', 'selesai')
-            ->with(['details', 'purchaseOrder.details'])
-            ->get();
-
-        $totalReturValue = 0;
-        foreach ($returPembelian as $retur) {
-            $poDetails = $retur->purchaseOrder->details;
-            foreach ($retur->details as $returDetail) {
-                $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-                if ($matchingPoDetail) {
-                    $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                }
-            }
-        }
-
-        $sisaHutang = (float)$po->total - (float)$totalPayments - (float)$totalReturValue;
-        $sisaHutangRounded = round($sisaHutang, 2);
+        ['dibayar' => $totalPayments, 'sisa' => $sisaHutangRounded] = $po->rincianHutang();
 
         if ($sisaHutangRounded < -0.01) {
             $po->status_pembayaran = 'kelebihan_bayar';
@@ -114,25 +94,7 @@ class PembayaranHutangController extends Controller
                 ->findOrFail($request->po_id);
 
             $selectedSupplier = $po->supplier;
-            $totalPayments = $po->pembayaranDetails()->sum('jumlah');
-
-            $returPembelian = ReturPembelian::where('purchase_order_id', $po->id)
-                ->where('status', 'selesai')
-                ->with(['details', 'purchaseOrder.details'])
-                ->get();
-
-            $totalReturValue = 0;
-            foreach ($returPembelian as $retur) {
-                $poDetails = $retur->purchaseOrder->details;
-                foreach ($retur->details as $returDetail) {
-                    $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-                    if ($matchingPoDetail) {
-                        $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                    }
-                }
-            }
-
-            $sisaHutang = $po->total - $totalPayments - $totalReturValue;
+            $sisaHutang = $po->rincianHutang()['sisa'];
 
             // Load all unpaid POs for this supplier
             $availablePurchaseOrders = PurchaseOrder::where('supplier_id', $po->supplier_id)
@@ -399,25 +361,8 @@ class PembayaranHutangController extends Controller
         $sisaHutang = 0;
 
         if ($po) {
-            $totalPayments = $po->pembayaranDetails()->where('pembayaran_hutang_id', '!=', $payment->id)->sum('jumlah');
-
-            $returPembelian = ReturPembelian::where('purchase_order_id', $po->id)
-                ->where('status', 'selesai')
-                ->with(['details', 'purchaseOrder.details'])
-                ->get();
-
-            $totalReturValue = 0;
-            foreach ($returPembelian as $retur) {
-                $poDetails = $retur->purchaseOrder->details;
-                foreach ($retur->details as $returDetail) {
-                    $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-                    if ($matchingPoDetail) {
-                        $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                    }
-                }
-            }
-
-            $sisaHutang = $po->total - $totalPayments - $totalReturValue;
+            // Sisa sebelum pembayaran ini
+            $sisaHutang = $po->rincianHutang()['sisa'] + $payment->jumlah;
         }
 
         return view('keuangan.hutang_usaha.edit_pembayaran', [
@@ -468,6 +413,8 @@ class PembayaranHutangController extends Controller
                 if ($detail->purchaseOrder) {
                     $this->updatePurchaseOrderStatus($detail->purchaseOrder);
                 }
+            } elseif ($payment->details->isEmpty() && $payment->purchaseOrder) {
+                $this->updatePurchaseOrderStatus($payment->purchaseOrder);
             }
 
             DB::commit();
@@ -512,6 +459,9 @@ class PembayaranHutangController extends Controller
                 if ($detail->purchaseOrder) {
                     $posToUpdate[] = $detail->purchaseOrder;
                 }
+            }
+            if (!$posToUpdate && $payment->purchaseOrder) {
+                $posToUpdate[] = $payment->purchaseOrder;
             }
 
             if ($payment->metode_pembayaran === 'kas' || $payment->metode_pembayaran === 'tunai') {

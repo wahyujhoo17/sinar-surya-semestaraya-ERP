@@ -187,7 +187,7 @@
 
             {{-- Payment History Section --}}
             @php
-                $allPayments = $so->pembayaranPiutang ?? collect();
+                $allPayments = $so->daftarPembayaran();
             @endphp
             @if ($allPayments->count() > 0)
                     <tr style="background-color: #F0F9FF;">
@@ -211,7 +211,7 @@
                             <td colspan="2" style="border-bottom: 1px solid #BAE6FD;">
                                 {{ \Carbon\Carbon::parse($bayar->tanggal)->format('d M Y H:i') }}
                             </td>
-                            <td style="border-bottom: 1px solid #BAE6FD;">{{ $bayar->invoice->nomor ?? '-' }}</td>
+                            <td style="border-bottom: 1px solid #BAE6FD;">{{ $so->nomor }}</td>
                             <td style="border-bottom: 1px solid #BAE6FD;">{{ $bayar->metode_pembayaran ?? '-' }}</td>
                             <td colspan="2"
                                 style="text-align: right; border-bottom: 1px solid #BAE6FD; font-weight: bold; color: #059669;">

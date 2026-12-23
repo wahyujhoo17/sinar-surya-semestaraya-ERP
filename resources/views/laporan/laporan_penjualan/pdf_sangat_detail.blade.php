@@ -635,7 +635,7 @@
 
             <!-- Payment History -->
             @php
-                $allPayments = $so->pembayaranPiutang ?? collect();
+                $allPayments = $so->daftarPembayaran();
             @endphp
             @if ($allPayments->count() > 0)
                     <div
@@ -702,7 +702,7 @@
                                             </td>
                                             <td style="padding: 3px 4px; border-bottom: 1px solid #bae6fd;">
                                                 <strong
-                                                    style="color: #0369a1;">{{ $bayar->invoice->nomor ?? '-' }}</strong>
+                                                    style="color: #0369a1;">{{ $so->nomor }}</strong>
                                             </td>
                                             <td style="padding: 3px 4px; border-bottom: 1px solid #bae6fd;">
                                                 <span

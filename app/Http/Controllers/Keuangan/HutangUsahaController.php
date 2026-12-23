@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Keuangan;
 
 use App\Http\Controllers\Controller;
 use App\Models\PembayaranHutang;
-use App\Models\PembayaranHutangDetail;
 use App\Models\PurchaseOrder;
 use App\Models\ReturPembelian;
 use App\Models\Supplier;
@@ -23,9 +22,9 @@ class HutangUsahaController extends Controller
      */
     public function index(Request $request)
     {
-        $baseQuery = PurchaseOrder::with(['supplier', 'details', 'pembayaranDetails'])
+        $baseQuery = PurchaseOrder::with('supplier')
             ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian', 'lunas'])
-            ->where('status', '!=', 'dibatalkan');
+            ->menimbulkanHutang();
 
         // Filter by supplier if provided
         if ($request->has('supplier_id') && !empty($request->supplier_id)) {
@@ -47,44 +46,10 @@ class HutangUsahaController extends Controller
         }
 
         // Paginate results (15 per page)
-        $purchaseOrders = (clone $baseQuery)->orderBy('tanggal', 'desc')->paginate(15)->withQueryString();
-
-        // Calculate remaining debt for each PO in the current page
-        foreach ($purchaseOrders as $po) {
-            // Get total payments for this PO via detail
-            $totalPayments = $po->pembayaranDetails()->sum('jumlah');
-
-            // Get total returns for this PO
-            $returPembelian = ReturPembelian::where('purchase_order_id', $po->id)
-                ->where('status', 'selesai')
-                ->with(['details', 'purchaseOrder.details'])
-                ->get();
-
-            $totalReturValue = 0;
-            foreach ($returPembelian as $retur) {
-                $poDetails = $retur->purchaseOrder->details;
-
-                foreach ($retur->details as $returDetail) {
-                    $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-                    if ($matchingPoDetail) {
-                        $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                    }
-                }
-            }
-
-            // Calculate remaining debt
-            $po->sisa_hutang = $po->total - $totalPayments - $totalReturValue;
-            $po->total_pembayaran = $totalPayments;
-            $po->total_retur = $totalReturValue;
-        }
+        $purchaseOrders = (clone $baseQuery)->denganSisaHutang()->orderBy('tanggal', 'desc')->paginate(15)->withQueryString();
 
         // ── Summary stats (computed across ALL filtered rows, not just current page) ──
-        $allPoIds = (clone $baseQuery)->pluck('id');
-
-        // Total hutang (sum of all PO totals) minus total payments
-        $totalPo    = PurchaseOrder::whereIn('id', $allPoIds)->sum('total');
-        $totalBayar = PembayaranHutangDetail::whereIn('purchase_order_id', $allPoIds)->sum('jumlah');
-        $totalSisaHutang = max(0, $totalPo - $totalBayar);
+        $totalSisaHutang = PurchaseOrder::totalSisaHutang($baseQuery);
 
         $jumlahBelumLunas = (clone $baseQuery)
             ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian'])
@@ -118,20 +83,7 @@ class HutangUsahaController extends Controller
             ->findOrFail($id);
 
         // Get payments for this PO via detail
-        $payments = PembayaranHutangDetail::where('purchase_order_id', $id)
-            ->with(['pembayaranHutang.user', 'pembayaranHutang.kas', 'pembayaranHutang.rekeningBank'])
-            ->orderBy('created_at', 'desc')
-            ->get()
-            ->map(function ($detail) {
-                $header = $detail->pembayaranHutang;
-                if (!$header) return null;
-                $p = clone $header;
-                $p->jumlah = $detail->jumlah;
-                $p->keterangan = $detail->catatan ?? $header->catatan;
-                return $p;
-            })
-            ->filter()
-            ->values();
+        $payments = $po->daftarPembayaran();
 
         // Get returns for this PO
         $returns = ReturPembelian::where('purchase_order_id', $id)
@@ -140,23 +92,7 @@ class HutangUsahaController extends Controller
             ->get();
 
         // Calculate totals
-        $totalPayments = $payments->sum('jumlah');
-
-        $totalReturValue = 0;
-        foreach ($returns as $return) {
-            $poDetails = $return->purchaseOrder->details;
-
-            foreach ($return->details as $returDetail) {
-                // Find matching PO detail for this product
-                $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-
-                if ($matchingPoDetail) {
-                    $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                }
-            }
-        }
-
-        $sisaHutang = $po->total - $totalPayments - $totalReturValue;
+        ['dibayar' => $totalPayments, 'retur' => $totalReturValue, 'sisa' => $sisaHutang] = $po->rincianHutang();
 
         // Ambil log aktivitas untuk semua pembayaran pada PO ini
         $paymentIds = $payments->pluck('id')->toArray();
@@ -196,9 +132,10 @@ class HutangUsahaController extends Controller
      */
     public function generatePdf(Request $request)
     {
-        $query = PurchaseOrder::with(['supplier', 'details', 'pembayaran'])
+        $query = PurchaseOrder::with('supplier')
             ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian', 'lunas'])
-            ->where('status', '!=', 'dibatalkan')
+            ->menimbulkanHutang()
+            ->denganSisaHutang()
             ->orderBy('tanggal', 'desc');
 
         // Filter by supplier if provided
@@ -224,35 +161,7 @@ class HutangUsahaController extends Controller
 
         $purchaseOrders = $query->get();
 
-        // Calculate remaining debt for each PO considering payments and returns
-        foreach ($purchaseOrders as $po) {
-            $totalPayments = $po->pembayaranDetails()->sum('jumlah');
-
-            $returPembelian = ReturPembelian::where('purchase_order_id', $po->id)
-                ->where('status', 'selesai')
-                ->with(['details', 'purchaseOrder.details'])
-                ->get();
-
-            $totalReturValue = 0;
-            foreach ($returPembelian as $retur) {
-                $poDetails = $retur->purchaseOrder->details;
-
-                foreach ($retur->details as $returDetail) {
-                    // Find matching PO detail for this product
-                    $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-
-                    if ($matchingPoDetail) {
-                        $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                    }
-                }
-            }
-
-            $po->sisa_hutang = $po->total - $totalPayments - $totalReturValue;
-            $po->total_pembayaran = $totalPayments;
-            $po->total_retur = $totalReturValue;
-        }
-
-        $totalSisaHutang = $purchaseOrders->sum('sisa_hutang');
+        $totalSisaHutang = $purchaseOrders->sum(fn($po) => max(0, $po->sisa_hutang));
         $supplier = null;
 
         if ($request->has('supplier_id') && !empty($request->supplier_id)) {
@@ -298,20 +207,7 @@ class HutangUsahaController extends Controller
             ->findOrFail($id);
 
         // Get payments for this PO via detail
-        $payments = PembayaranHutangDetail::where('purchase_order_id', $id)
-            ->with(['pembayaranHutang.user', 'pembayaranHutang.kas', 'pembayaranHutang.rekeningBank'])
-            ->orderBy('created_at', 'desc')
-            ->get()
-            ->map(function ($detail) {
-                $header = $detail->pembayaranHutang;
-                if (!$header) return null;
-                $p = clone $header;
-                $p->jumlah = $detail->jumlah;
-                $p->keterangan = $detail->catatan ?? $header->catatan;
-                return $p;
-            })
-            ->filter()
-            ->values();
+        $payments = $po->daftarPembayaran();
 
         // Get returns for this PO
         $returns = ReturPembelian::where('purchase_order_id', $id)
@@ -320,23 +216,7 @@ class HutangUsahaController extends Controller
             ->get();
 
         // Calculate totals
-        $totalPayments = $payments->sum('jumlah');
-
-        $totalReturValue = 0;
-        foreach ($returns as $return) {
-            $poDetails = $return->purchaseOrder->details;
-
-            foreach ($return->details as $returDetail) {
-                // Find matching PO detail for this product
-                $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-
-                if ($matchingPoDetail) {
-                    $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                }
-            }
-        }
-
-        $sisaHutang = $po->total - $totalPayments - $totalReturValue;
+        ['dibayar' => $totalPayments, 'retur' => $totalReturValue, 'sisa' => $sisaHutang] = $po->rincianHutang();
 
         $pdf = PDF::loadView('keuangan.hutang_usaha.print', [
             'po' => $po,
@@ -362,20 +242,7 @@ class HutangUsahaController extends Controller
             ->findOrFail($id);
 
         // Get payments for this PO via detail
-        $pembayaran = PembayaranHutangDetail::where('purchase_order_id', $id)
-            ->with(['pembayaranHutang.user', 'pembayaranHutang.kas', 'pembayaranHutang.rekeningBank'])
-            ->orderBy('created_at', 'desc')
-            ->get()
-            ->map(function ($detail) {
-                $header = $detail->pembayaranHutang;
-                if (!$header) return null;
-                $p = clone $header;
-                $p->jumlah = $detail->jumlah;
-                $p->keterangan = $detail->catatan ?? $header->catatan;
-                return $p;
-            })
-            ->filter()
-            ->values();
+        $pembayaran = $purchaseOrder->daftarPembayaran();
 
         // Get returns for this PO
         $retur = ReturPembelian::where('purchase_order_id', $id)
@@ -384,26 +251,10 @@ class HutangUsahaController extends Controller
             ->get();
 
         // Calculate totals
-        $totalPayments = $pembayaran->sum('jumlah');
-
-        $totalReturValue = 0;
-        foreach ($retur as $return) {
-            $poDetails = $return->purchaseOrder->details;
-
-            foreach ($return->details as $returDetail) {
-                // Find matching PO detail for this product
-                $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-
-                if ($matchingPoDetail) {
-                    $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                }
-            }
-        }
-
-        // Calculate remaining debt
-        $purchaseOrder->total_pembayaran = $totalPayments;
-        $purchaseOrder->total_retur = $totalReturValue;
-        $purchaseOrder->sisa_hutang = $purchaseOrder->total - $totalPayments - $totalReturValue;
+        $rincian = $purchaseOrder->rincianHutang();
+        $purchaseOrder->total_pembayaran = $rincian['dibayar'];
+        $purchaseOrder->total_retur = $rincian['retur'];
+        $purchaseOrder->sisa_hutang = $rincian['sisa'];
 
         return view('keuangan.hutang_usaha.history', [
             'purchaseOrder' => $purchaseOrder,

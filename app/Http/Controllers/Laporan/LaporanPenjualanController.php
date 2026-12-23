@@ -104,11 +104,7 @@ class LaporanPenjualanController extends Controller
                     'invoice.customer_id',
                     'invoice.status as status',
                     'invoice.total',
-                    DB::raw('COALESCE(
-                    (SELECT SUM(pp.jumlah) FROM pembayaran_piutang pp 
-                     WHERE pp.invoice_id = invoice.id), 
-                    0
-                ) as total_bayar'),
+                    DB::raw(Invoice::SQL_TOTAL_DIBAYAR . ' as total_bayar'),
                     DB::raw('COALESCE(invoice.kredit_terapkan, 0) as total_retur'),
                     DB::raw('COALESCE(invoice.uang_muka_terapkan, 0) as total_uang_muka'),
                     'invoice.catatan as keterangan',
@@ -332,11 +328,7 @@ class LaporanPenjualanController extends Controller
                     'invoice.*',
                     'sales_order.nomor as nomor_so',
                     'sales_order.nomor_po as nomor_po',
-                    DB::raw('COALESCE(
-                        (SELECT SUM(pp.jumlah) FROM pembayaran_piutang pp
-                         WHERE pp.invoice_id = invoice.id),
-                        0
-                    ) as total_bayar'),
+                    DB::raw(Invoice::SQL_TOTAL_DIBAYAR . ' as total_bayar'),
                     DB::raw('COALESCE(invoice.uang_muka_terapkan, 0) as total_uang_muka')
                 )
                 ->orderBy('invoice.tanggal', 'desc')
@@ -374,20 +366,15 @@ class LaporanPenjualanController extends Controller
                 'customer',
                 'user',
                 'salesOrder.deliveryOrders.details',
-                'pembayaranPiutang.invoice' => function ($query) {
-                    $query->orderBy('tanggal', 'asc');
-                }
+                'pembayaranPiutang',
+                'pembayaranTanpaRincian'
             ])
                 ->leftJoin('sales_order', 'invoice.sales_order_id', '=', 'sales_order.id')
                 ->select(
                     'invoice.*',
                     'sales_order.nomor as nomor_so',
                     'sales_order.nomor_po as nomor_po',
-                    DB::raw('COALESCE(
-                        (SELECT SUM(pp.jumlah) FROM pembayaran_piutang pp
-                         WHERE pp.invoice_id = invoice.id),
-                        0
-                    ) as total_bayar'),
+                    DB::raw(Invoice::SQL_TOTAL_DIBAYAR . ' as total_bayar'),
                     DB::raw('COALESCE(invoice.uang_muka_terapkan, 0) as total_uang_muka'),
                     DB::raw('COALESCE(invoice.kredit_terapkan, 0) as total_retur')
                 )
@@ -536,6 +523,7 @@ class LaporanPenjualanController extends Controller
             'salesOrder.returPenjualan.details.satuan',
             'salesOrder.returPenjualan.user',
             'pembayaranPiutang.user',
+            'pembayaranTanpaRincian.user',
             'notaKredits'
         ])->findOrFail($id);
 
@@ -576,6 +564,7 @@ class LaporanPenjualanController extends Controller
             'salesOrder.returPenjualan.details.satuan',
             'salesOrder.returPenjualan.user',
             'pembayaranPiutang.user',
+            'pembayaranTanpaRincian.user',
             'notaKredits'
         ])->findOrFail($id);
 

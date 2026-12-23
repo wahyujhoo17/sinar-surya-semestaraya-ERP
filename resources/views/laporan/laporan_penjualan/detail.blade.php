@@ -40,7 +40,7 @@
         </div>
 
         @php
-            $totalBayar = $penjualan->pembayaranPiutang->sum('pivot.jumlah');
+            $totalBayar = $penjualan->totalDibayar();
             $sisaPembayaran = $penjualan->total - $totalBayar;
         @endphp
 
@@ -448,7 +448,7 @@
                         </thead>
                         <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                             @php
-                                $allPayments = $penjualan->pembayaranPiutang;
+                                $allPayments = $penjualan->daftarPembayaran();
                             @endphp
                             @if (count($allPayments) > 0)
                                 @foreach ($allPayments as $index => $pembayaran)

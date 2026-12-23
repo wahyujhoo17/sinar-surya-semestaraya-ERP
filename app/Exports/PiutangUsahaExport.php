@@ -25,7 +25,7 @@ class PiutangUsahaExport implements FromCollection, WithHeadings, WithMapping, S
      */
     public function collection()
     {
-        $query = Invoice::with(['customer', 'salesOrder', 'pembayaranDetails', 'uangMukaAplikasi'])
+        $query = Invoice::with(['customer', 'salesOrder', 'pembayaranDetails', 'pembayaranTanpaRincian', 'uangMukaAplikasi'])
             ->where('total', '>', 0);
 
         // Apply all filters from request
@@ -84,7 +84,7 @@ class PiutangUsahaExport implements FromCollection, WithHeadings, WithMapping, S
         $invoices = $query->get();
 
         $invoices->transform(function ($invoice) {
-            $totalPayments = $invoice->pembayaranDetails->sum('jumlah');
+            $totalPayments = $invoice->totalDibayar();
             $invoice->total_pembayaran_invoice = $totalPayments;
             $invoice->sisa_piutang_invoice = $invoice->sisa_piutang; // Use accessor that includes nota kredit
 

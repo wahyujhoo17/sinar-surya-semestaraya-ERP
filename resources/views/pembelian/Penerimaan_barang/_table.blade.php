@@ -271,7 +271,7 @@
                             'draft' => 'gray',
                             'parsial' => 'amber',
                             'selesai' => 'emerald',
-                            'dibatalkan' => 'red',
+                            'batal' => 'red',
                         ];
                         $color = $statusColors[$row->status] ?? 'gray';
                     @endphp

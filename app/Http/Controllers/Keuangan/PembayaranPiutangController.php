@@ -85,7 +85,7 @@ class PembayaranPiutangController extends Controller
         $preselectedInvoiceIds = [];
 
         if (!empty($invoiceIds)) {
-            $preselectedInvoices = Invoice::with(['customer', 'pembayaranDetails', 'uangMukaAplikasi'])
+            $preselectedInvoices = Invoice::with(['customer', 'pembayaranDetails', 'pembayaranTanpaRincian', 'uangMukaAplikasi'])
                 ->whereIn('id', $invoiceIds)
                 ->get();
 
@@ -100,7 +100,7 @@ class PembayaranPiutangController extends Controller
                 // Load all unpaid invoices for this customer with eager loading
                 $availableInvoices = Invoice::where('customer_id', $customer->id)
                     ->whereIn('status', ['Belum Lunas', 'Lunas Sebagian', 'belum_bayar', 'sebagian'])
-                    ->with(['pembayaranDetails'])
+                    ->with(['pembayaranDetails', 'pembayaranTanpaRincian'])
                     ->orderBy('tanggal', 'asc')
                     ->get()
                     ->filter(function ($inv) {
@@ -113,7 +113,7 @@ class PembayaranPiutangController extends Controller
             if ($customer) {
                 $availableInvoices = Invoice::where('customer_id', $customer->id)
                     ->whereIn('status', ['Belum Lunas', 'Lunas Sebagian', 'belum_bayar', 'sebagian'])
-                    ->with(['pembayaranDetails'])
+                    ->with(['pembayaranDetails', 'pembayaranTanpaRincian'])
                     ->orderBy('tanggal', 'asc')
                     ->get()
                     ->filter(function ($inv) {
@@ -539,13 +539,14 @@ class PembayaranPiutangController extends Controller
                 $pembayaran->catatan = $originalCatatan;
             }
 
-            // If single invoice legacy update
-            if ($pembayaran->details->count() === 1) {
+            // Pembayaran untuk satu invoice: lewat satu rincian, atau pembayaran
+            // lama yang hanya mencatat invoice di header
+            if ($pembayaran->details->count() <= 1) {
                 $detail = $pembayaran->details->first();
-                $inv = $detail->invoice;
+                $inv = $detail ? $detail->invoice : $pembayaran->invoice;
                 if ($inv) {
                     $newAmount = (float)$validatedData['jumlah_pembayaran'];
-                    $currentSisa = (float)$inv->sisa_piutang + (float)$detail->jumlah;
+                    $currentSisa = (float)$inv->sisa_piutang + (float)($detail ? $detail->jumlah : $pembayaran->jumlah);
                     if ($newAmount > $currentSisa + 0.01) {
                         DB::rollBack();
                         return back()->withInput()->withErrors([
@@ -554,13 +555,16 @@ class PembayaranPiutangController extends Controller
                         ]);
                     }
 
-                    $detail->jumlah = $newAmount;
-                    $detail->save();
+                    if ($detail) {
+                        $detail->jumlah = $newAmount;
+                        $detail->save();
+                    }
 
+                    // Disimpan dulu supaya sisa piutang dihitung dari jumlah baru
                     $pembayaran->jumlah = $newAmount;
+                    $pembayaran->save();
 
-                    $sisaAfter = (float)$inv->sisa_piutang;
-                    $inv->status = ($sisaAfter <= 0.01) ? 'lunas' : 'sebagian';
+                    $inv->status = $inv->statusMenurutPembayaran();
                     $inv->save();
 
                     if ($inv->sales_order_id) {
@@ -614,6 +618,15 @@ class PembayaranPiutangController extends Controller
                 }
             }
 
+            // Pembayaran lama hanya mencatat invoice di header
+            if ($pembayaran->details->isEmpty() && $pembayaran->invoice) {
+                $invoicesToUpdate[] = [
+                    'invoice' => $pembayaran->invoice,
+                    'detail_id' => null,
+                    'amount' => (float)$pembayaran->jumlah,
+                ];
+            }
+
             if ($pembayaran->metode_pembayaran === 'Kas' && $pembayaran->kas_id) {
                 TransaksiKas::where('related_id', $pembayaran->id)->where('related_type', PembayaranPiutang::class)->delete();
             } elseif ($pembayaran->metode_pembayaran === 'Bank Transfer' && $pembayaran->rekening_bank_id) {
@@ -625,12 +638,7 @@ class PembayaranPiutangController extends Controller
             // Recalculate status for all affected invoices
             foreach ($invoicesToUpdate as $item) {
                 $inv = $item['invoice'];
-                $sisa = (float)$inv->sisa_piutang;
-                if ($sisa >= (float)$inv->total - 0.01) {
-                    $inv->status = 'belum_bayar';
-                } else {
-                    $inv->status = 'sebagian';
-                }
+                $inv->status = $inv->statusMenurutPembayaran();
                 $inv->save();
 
                 if ($inv->sales_order_id) {
@@ -678,7 +686,7 @@ class PembayaranPiutangController extends Controller
     {
         $invoices = Invoice::where('customer_id', $customer->id)
             ->whereIn('status', ['Belum Lunas', 'Lunas Sebagian', 'belum_bayar', 'sebagian'])
-            ->with(['pembayaranDetails'])
+            ->with(['pembayaranDetails', 'pembayaranTanpaRincian'])
             ->orderBy('tanggal', 'asc')
             ->get()
             ->filter(function ($invoice) {

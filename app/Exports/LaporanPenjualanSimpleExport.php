@@ -39,12 +39,7 @@ class LaporanPenjualanSimpleExport implements FromView, WithTitle, WithStyles, W
             ->with(['customer'])
             ->select(
                 'invoice.*',
-                DB::raw('COALESCE(
-                    (SELECT SUM(CAST(jumlah AS DECIMAL(15,2)))
-                     FROM pembayaran_piutang
-                     WHERE pembayaran_piutang.invoice_id = invoice.id),
-                    0
-                ) as total_bayar'),
+                DB::raw(Invoice::SQL_TOTAL_DIBAYAR . ' as total_bayar'),
                 DB::raw('COALESCE(invoice.uang_muka_terapkan, 0) as total_uang_muka')
             )
             ->leftJoin('customer', 'invoice.customer_id', '=', 'customer.id')

@@ -277,10 +277,10 @@
             <tbody>
                 @forelse ($invoices as $index => $invoice)
                     @php
-                        $totalPayments = $invoice->pembayaranPiutang->sum('pivot.jumlah');
+                        // Terbaru dulu, jumlahnya bagian untuk invoice ini saja
+                        $allPayments = $invoice->daftarPembayaran();
+                        $totalPayments = $allPayments->sum('jumlah');
                         $sisaPiutang = $invoice->sisa_piutang;
-                        // Get all payments sorted by date descending
-                        $allPayments = $invoice->pembayaranPiutang->sortByDesc('tanggal');
 
                         $isOverdue =
                             $invoice->jatuh_tempo &&

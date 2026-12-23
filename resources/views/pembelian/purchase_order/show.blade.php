@@ -237,62 +237,21 @@
                                                     Konfirmasi Batalkan &amp; Buat Ulang
                                                 </h3>
                                                 <div class="mt-2 space-y-2">
+                                                    @if ($penerimaanAktif->isEmpty())
                                                     <p class="text-sm text-gray-600 dark:text-gray-400">
                                                         Anda akan membatalkan PO <span class="font-semibold text-gray-900 dark:text-white">{{ $purchaseOrder->nomor }}</span>
                                                         (status: <span class="font-medium capitalize text-orange-600 dark:text-orange-400">{{ $purchaseOrder->status }}</span>)
                                                         dan membuat <strong>draft baru</strong> dengan data yang sama untuk dikoreksi.
                                                     </p>
-                                                    <div class="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-md text-sm text-amber-800 dark:text-amber-300">
-                                                        <ul class="list-disc pl-4 space-y-1">
-                                                            <li>PO <strong>{{ $purchaseOrder->nomor }}</strong> akan berstatus <strong>Dibatalkan</strong></li>
-                                                            <li>Draft PO baru akan dibuat dengan nomor yang berbeda</li>
-                                                            <li>Anda akan diarahkan ke halaman <strong>edit draft baru</strong> tersebut</li>
-                                                            <li>Aksi ini <strong>tidak dapat dibatalkan</strong></li>
-                                                        </ul>
-                                                    </div>
-
-                                                    {{-- Peringatan khusus jika sudah ada Penerimaan Barang (berarti ada jurnal hutang) --}}
-                                                    @php
-                                                        $penerimaanTerkait = $purchaseOrder->penerimaan ?? collect();
-                                                    @endphp
-                                                    @if ($penerimaanTerkait->count() > 0)
-                                                        <div class="p-3 bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700/50 rounded-md text-sm">
-                                                            <div class="flex items-start gap-2">
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                                        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                                                </svg>
-                                                                <div>
-                                                                    <p class="font-semibold text-red-700 dark:text-red-400">
-                                                                        ⚠️ Perhatian: PO ini sudah memiliki {{ $penerimaanTerkait->count() }} Penerimaan Barang
-                                                                    </p>
-                                                                    <ul class="mt-1 list-disc pl-4 space-y-0.5 text-red-600 dark:text-red-400">
-                                                                        @foreach ($penerimaanTerkait as $penerimaan)
-                                                                            <li>
-                                                                                <span class="font-medium">{{ $penerimaan->nomor }}</span>
-                                                                                ({{ \Carbon\Carbon::parse($penerimaan->tanggal)->format('d M Y') }})
-                                                                            </li>
-                                                                        @endforeach
-                                                                    </ul>
-                                                                    <p class="mt-2 text-red-700 dark:text-red-300">
-                                                                        Penerimaan barang di atas telah membuat <strong>jurnal otomatis</strong>:
-                                                                        <span class="italic">Debit Persediaan / Kredit Hutang Usaha</span>.
-                                                                    </p>
-                                                                    <p class="mt-1 text-red-700 dark:text-red-300">
-                                                                        Membatalkan PO ini <strong>tidak otomatis membalik jurnal tersebut</strong>.
-                                                                        Setelah membatalkan, buat <strong>Jurnal Koreksi/Reversal manual</strong>
-                                                                        di menu <em>Keuangan → Jurnal Umum</em> untuk membalik entri tersebut.
-                                                                    </p>
-                                                                </div>
-                                                            </div>
-                                                        </div>
                                                     @endif
+                                                    @include('pembelian.purchase_order._dampak_pembatalan')
                                             </div>
                                         </div>
                                     </div>
                                 </div>
 
                                     <div class="bg-gray-50 dark:bg-gray-700 px-6 py-4 flex flex-row-reverse gap-2">
+                                        @if ($penerimaanAktif->isEmpty())
                                         <form action="{{ route('pembelian.purchasing-order.duplikat-batalkan', $purchaseOrder->id) }}" method="POST">
                                             @csrf
                                             <button type="submit"
@@ -304,6 +263,7 @@
                                                 Ya, Batalkan &amp; Buat Ulang
                                             </button>
                                         </form>
+                                        @endif
                                         <button @click="konfirmasiBatalModal = false" type="button"
                                             class="inline-flex justify-center px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none transition-all">
                                             Batal
@@ -587,11 +547,10 @@
                                                 menjadi <span class="font-medium capitalize"
                                                     x-text="newStatus"></span>?
                                             </p>
-                                            <p class="text-sm text-gray-500 dark:text-gray-400 mt-2"
-                                                x-show="newStatus === 'dibatalkan'">
-                                                <span class="text-red-500 font-medium">Perhatian:</span> Membatalkan PO
-                                                akan menghentikan semua proses terkait dan tidak dapat dikembalikan.
-                                            </p>
+
+                                            <div class="mt-2" x-show="newStatus === 'dibatalkan'">
+                                                @include('pembelian.purchase_order._dampak_pembatalan')
+                                            </div>
 
                                             <!-- Add new validation warnings -->
                                             <div class="mt-2 p-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/30 rounded-md"
@@ -642,6 +601,7 @@
                                     @method('PUT')
                                     <input type="hidden" name="status" x-model="newStatus">
                                     <button type="submit"
+                                        x-show="!(newStatus === 'dibatalkan' && {{ $penerimaanAktif->isNotEmpty() ? 'true' : 'false' }})"
                                         class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 text-base font-medium text-white sm:ml-3 sm:w-auto sm:text-sm"
                                         :class="{
                                             'bg-gray-600 hover:bg-gray-700 focus:ring-gray-500': newStatus == 'draft',

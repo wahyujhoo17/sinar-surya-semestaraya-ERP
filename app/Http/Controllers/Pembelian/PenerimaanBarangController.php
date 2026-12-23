@@ -15,6 +15,7 @@ use App\Models\LogAktivitas;
 use App\Models\JurnalUmum;
 use App\Models\AkunAkuntansi;
 use App\Models\AccountingConfiguration;
+use App\Models\PeriodeAkuntansi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -237,154 +238,79 @@ class PenerimaanBarangController extends Controller
     }
 
     /**
-     * Create automatic journal entry for purchase receipt
-     * 
-     * Jurnal yang dibuat:
-     * Debit: 50001 - Pembelian (untuk HPP)
-     * Debit: 1130 - PPN Masukan (jika ada PPN)
-     * Kredit: 2111 - Hutang Usaha
+     * Buat jurnal otomatis penerimaan barang.
+     *
+     * Debit : Persediaan (harga setelah diskon + ongkos kirim)
+     * Debit : PPN Masukan (jika ada PPN)
+     * Kredit: Hutang Usaha
+     *
+     * Kalau jurnal tidak bisa dibuat, penerimaan ikut dibatalkan supaya stok
+     * dan neraca tidak pernah berbeda.
      */
     private function createJournalForPurchaseReceipt($penerimaan, $po)
     {
-        try {
-            // Get accounting configurations for PERPETUAL system
-            $configPersediaan = AccountingConfiguration::where('transaction_type', 'pembelian')
-                ->where('account_key', 'persediaan_pembelian')
-                ->first();
+        // Nilai penerimaan ini = nilai kumulatif sesudah dikurangi sebelum
+        // penerimaan, supaya pembulatan penerimaan bertahap tidak menumpuk.
+        $qtySesudah = $po->details->pluck('quantity_diterima', 'id')->map(fn($qty) => (float) $qty)->all();
+        $qtySebelum = $qtySesudah;
+        foreach ($penerimaan->details as $detail) {
+            $qtySebelum[$detail->po_detail_id] -= (float) $detail->quantity;
+        }
 
-            // Fallback to old 'pembelian' key if new key not found
-            if (!$configPersediaan || !$configPersediaan->akun_id) {
-                $configPersediaan = AccountingConfiguration::where('transaction_type', 'pembelian')
-                    ->where('account_key', 'pembelian')
-                    ->first();
+        $sesudah = $po->nilaiDiterima($qtySesudah);
+        $sebelum = $po->nilaiDiterima($qtySebelum);
+
+        $totalPPN = round($sesudah['ppn'] - $sebelum['ppn'], 2);
+        $totalPersediaan = round(
+            $sesudah['barang'] - $sebelum['barang'] + $sesudah['ongkir'] - $sebelum['ongkir'],
+            2
+        );
+        $totalHutang = round($totalPersediaan + $totalPPN, 2);
+
+        // Barang gratis atau diskon 100%: tidak ada hutang yang perlu dicatat
+        if ($totalHutang == 0) {
+            return;
+        }
+
+        $akunPersediaan = AccountingConfiguration::get('pembelian.persediaan_pembelian')
+            ?: AccountingConfiguration::get('pembelian.pembelian');
+        $akunHutang = AccountingConfiguration::get('pembelian.hutang_usaha');
+        $akunPPN = AccountingConfiguration::get('pembelian.ppn_masuk');
+
+        if (!$akunPersediaan || !$akunHutang || ($totalPPN > 0 && !$akunPPN)) {
+            throw new \Exception('Akun Persediaan, Hutang Usaha, atau PPN Masukan untuk pembelian belum diatur di konfigurasi akuntansi. Penerimaan belum disimpan.');
+        }
+
+        $noReferensi = 'GR-' . $penerimaan->nomor . '-' . date('YmdHis');
+        $keterangan = "Penerimaan Barang {$penerimaan->nomor} dari PO {$po->nomor} - Supplier: " . ($po->supplier ? $po->supplier->nama : 'N/A');
+
+        $baris = [
+            [$akunPersediaan, $totalPersediaan, 0, $keterangan],
+            [$akunPPN, $totalPPN, 0, "PPN Masukan {$po->ppn}% - " . $keterangan],
+            [$akunHutang, 0, $totalHutang, $keterangan],
+        ];
+
+        foreach ($baris as [$akunId, $debit, $kredit, $keteranganBaris]) {
+            if ($debit == 0 && $kredit == 0) {
+                continue;
             }
 
-            $configHutang = AccountingConfiguration::where('transaction_type', 'pembelian')
-                ->where('account_key', 'hutang_usaha')
-                ->first();
-
-            $configPPN = AccountingConfiguration::where('transaction_type', 'pembelian')
-                ->where('account_key', 'ppn_masuk')
-                ->first();
-
-            // Validate required accounts
-            if (!$configPersediaan || !$configPersediaan->akun_id) {
-                Log::warning('Akun Persediaan/Pembelian tidak dikonfigurasi, skip auto-journal', [
-                    'penerimaan_id' => $penerimaan->id
-                ]);
-                return;
-            }
-
-            if (!$configHutang || !$configHutang->akun_id) {
-                Log::warning('Akun Hutang Usaha tidak dikonfigurasi, skip auto-journal', [
-                    'penerimaan_id' => $penerimaan->id
-                ]);
-                return;
-            }
-
-            // Calculate total for this receipt
-            $totalPembelian = 0;
-            foreach ($penerimaan->details as $detail) {
-                // Get harga from PO detail
-                $poDetail = $po->details->where('id', $detail->po_detail_id)->first();
-                if ($poDetail) {
-                    $totalPembelian += $detail->quantity * $poDetail->harga;
-                }
-            }
-
-            // Calculate PPN if applicable
-            $totalPPN = 0;
-            if ($po->ppn > 0) {
-                // Calculate PPN proportional to received items
-                $ppnPersentase = $po->ppn / 100;
-                $totalPPN = $totalPembelian * $ppnPersentase;
-            }
-
-            $totalHutang = $totalPembelian + $totalPPN;
-
-            // Generate journal reference number
-            $noReferensi = 'GR-' . $penerimaan->nomor . '-' . date('YmdHis');
-
-            $keterangan = "Penerimaan Barang {$penerimaan->nomor} dari PO {$po->nomor} - Supplier: " . ($po->supplier ? $po->supplier->nama : 'N/A');
-
-            // Create journal entries
-            $journalEntries = [];
-
-            // 1. DEBIT: Persediaan (PERPETUAL SYSTEM)
-            $journalEntries[] = [
+            JurnalUmum::create([
                 'tanggal' => $penerimaan->tanggal,
                 'no_referensi' => $noReferensi,
-                'akun_id' => $configPersediaan->akun_id,
-                'debit' => $totalPembelian,
-                'kredit' => 0,
-                'keterangan' => $keterangan,
+                'akun_id' => $akunId,
+                'debit' => $debit,
+                'kredit' => $kredit,
+                'keterangan' => \Illuminate\Support\Str::limit($keteranganBaris, 250),
                 'jenis_jurnal' => 'umum',
                 'sumber' => 'penerimaan_barang',
-                'ref_type' => 'App\Models\PenerimaanBarang',
+                'ref_type' => PenerimaanBarang::class,
                 'ref_id' => $penerimaan->id,
                 'user_id' => Auth::id(),
                 'is_posted' => true,
                 'posted_at' => now(),
                 'posted_by' => Auth::id(),
-            ];
-
-            // 2. DEBIT: PPN Masukan (if applicable)
-            if ($totalPPN > 0 && $configPPN && $configPPN->akun_id) {
-                $journalEntries[] = [
-                    'tanggal' => $penerimaan->tanggal,
-                    'no_referensi' => $noReferensi,
-                    'akun_id' => $configPPN->akun_id,
-                    'debit' => $totalPPN,
-                    'kredit' => 0,
-                    'keterangan' => "PPN Masukan {$po->ppn}% - " . $keterangan,
-                    'jenis_jurnal' => 'umum',
-                    'sumber' => 'penerimaan_barang',
-                    'ref_type' => 'App\Models\PenerimaanBarang',
-                    'ref_id' => $penerimaan->id,
-                    'user_id' => Auth::id(),
-                    'is_posted' => true,
-                    'posted_at' => now(),
-                    'posted_by' => Auth::id(),
-                ];
-            }
-
-            // 3. KREDIT: Hutang Usaha
-            $journalEntries[] = [
-                'tanggal' => $penerimaan->tanggal,
-                'no_referensi' => $noReferensi,
-                'akun_id' => $configHutang->akun_id,
-                'debit' => 0,
-                'kredit' => $totalHutang,
-                'keterangan' => $keterangan,
-                'jenis_jurnal' => 'umum',
-                'sumber' => 'penerimaan_barang',
-                'ref_type' => 'App\Models\PenerimaanBarang',
-                'ref_id' => $penerimaan->id,
-                'user_id' => Auth::id(),
-                'is_posted' => true,
-                'posted_at' => now(),
-                'posted_by' => Auth::id(),
-            ];
-
-            // Insert all journal entries
-            foreach ($journalEntries as $entry) {
-                JurnalUmum::create($entry);
-            }
-
-            Log::info('Auto-journal created for purchase receipt', [
-                'penerimaan_id' => $penerimaan->id,
-                'no_referensi' => $noReferensi,
-                'total_pembelian' => $totalPembelian,
-                'total_ppn' => $totalPPN,
-                'total_hutang' => $totalHutang
             ]);
-        } catch (\Exception $e) {
-            Log::error('Failed to create auto-journal for purchase receipt', [
-                'penerimaan_id' => $penerimaan->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
-            // Don't throw exception, just log it - transaction should continue
         }
     }
 
@@ -443,7 +369,12 @@ class PenerimaanBarangController extends Controller
 
         DB::beginTransaction();
         try {
-            $po = PurchaseOrder::with('details')->findOrFail($request->po_id);
+            $po = PurchaseOrder::with('details')->lockForUpdate()->findOrFail($request->po_id);
+
+            // Form bisa saja dibuka sebelum PO dibatalkan
+            if ($po->status === 'dibatalkan') {
+                throw new \Exception("{$po->nomor} sudah dibatalkan, barang tidak dapat diterima.");
+            }
 
             // Generate nomor penerimaan barang otomatis
             $nomor = 'GR-' . date('Ymd') . '-' . str_pad((PenerimaanBarang::max('id') ?? 0) + 1, 4, '0', STR_PAD_LEFT);
@@ -664,7 +595,14 @@ class PenerimaanBarangController extends Controller
     public function show($id)
     {
         $penerimaan = PenerimaanBarang::with(['purchaseOrder', 'supplier', 'gudang', 'user', 'details.produk'])->findOrFail($id);
-        return view('pembelian.Penerimaan_barang.show', compact('penerimaan'));
+
+        $bolehBatalkan = $penerimaan->status !== 'batal'
+            && Auth::user()->hasPermission('penerimaan_barang.delete');
+        $kendalaBatal = $bolehBatalkan ? $this->kendalaPembatalan($penerimaan) : [];
+
+        $rincianBatal = $bolehBatalkan && !$kendalaBatal ? $this->rincianPembatalan($penerimaan) : null;
+
+        return view('pembelian.Penerimaan_barang.show', compact('penerimaan', 'bolehBatalkan', 'kendalaBatal', 'rincianBatal'));
     }
 
     /**
@@ -706,23 +644,252 @@ class PenerimaanBarangController extends Controller
     }
 
     /**
-     * Hapus penerimaan barang
+     * Batalkan penerimaan barang: jurnal dibalik dengan nilai yang sama, stok
+     * dikeluarkan lagi, dan jumlah diterima di PO dikembalikan.
+     *
+     * Jurnal lama tidak dihapus. Jurnal pembalik bertanggal hari pembatalan,
+     * sehingga neraca bulan-bulan sebelumnya tidak berubah.
+     */
+    public function batalkan(Request $request, $id)
+    {
+        abort_unless(
+            Auth::user()->hasPermission('penerimaan_barang.delete'),
+            403,
+            'Anda tidak memiliki izin untuk membatalkan penerimaan barang.'
+        );
+
+        $request->validate(['alasan' => 'nullable|string|max:150']);
+        $alasan = trim((string) $request->alasan);
+
+        $poId = PenerimaanBarang::findOrFail($id)->po_id;
+
+        try {
+            $nomor = DB::transaction(function () use ($id, $poId, $alasan) {
+                // Kunci PO lebih dulu, urutannya sama dengan store()
+                $po = PurchaseOrder::lockForUpdate()->findOrFail($poId);
+                $penerimaan = PenerimaanBarang::with('details')->lockForUpdate()->findOrFail($id);
+                $penerimaan->setRelation('purchaseOrder', $po);
+
+                $kendala = $this->kendalaPembatalan($penerimaan, true);
+                if ($kendala) {
+                    throw new \DomainException(implode(' ', $kendala));
+                }
+
+                $this->balikJurnalPenerimaan($penerimaan, $po, $alasan);
+                $this->keluarkanStokPenerimaan($penerimaan);
+
+                foreach ($penerimaan->details as $detail) {
+                    $poDetail = $po->details->firstWhere('id', $detail->po_detail_id);
+                    if ($poDetail) {
+                        $poDetail->quantity_diterima = max(0, $poDetail->quantity_diterima - $detail->quantity);
+                        $poDetail->save();
+                    }
+                }
+
+                $penerimaan->status = 'batal';
+                $penerimaan->save();
+
+                $this->updatePurchaseOrderStatus($po);
+
+                $keterangan = "Membatalkan penerimaan barang: {$penerimaan->nomor}" . ($alasan !== '' ? " - Alasan: {$alasan}" : '');
+                $this->logUserAktivitas('batalkan', 'penerimaan_barang', $penerimaan->id, $keterangan);
+                $this->logUserAktivitas('batalkan', 'purchase_order', $po->id, $keterangan);
+
+                return $penerimaan->nomor;
+            });
+        } catch (\DomainException $e) {
+            return redirect()->route('pembelian.penerimaan-barang.show', $id)->with('error', $e->getMessage());
+        } catch (\Illuminate\Database\QueryException $e) {
+            Log::error('Gagal membatalkan penerimaan barang', ['penerimaan_id' => $id, 'error' => $e->getMessage()]);
+
+            return redirect()->route('pembelian.penerimaan-barang.show', $id)
+                ->with('error', 'Penerimaan gagal dibatalkan. Tidak ada data yang berubah, silakan coba lagi.');
+        }
+
+        return redirect()->route('pembelian.penerimaan-barang.show', $id)
+            ->with('success', "Penerimaan {$nomor} dibatalkan. Stok, hutang, dan persediaan sudah disesuaikan.");
+    }
+
+    /**
+     * Alasan mengapa penerimaan belum bisa dibatalkan (kosong = boleh).
+     */
+    private function kendalaPembatalan(PenerimaanBarang $penerimaan, bool $kunci = false): array
+    {
+        if ($penerimaan->status === 'batal') {
+            return ['Penerimaan ini sudah dibatalkan.'];
+        }
+
+        $kendala = [];
+        $po = $penerimaan->purchaseOrder;
+
+        $sudahDibayar = $po->status === 'selesai'
+            || $po->status_pembayaran !== 'belum_bayar'
+            || $po->daftarPembayaran()->isNotEmpty();
+        if ($sudahDibayar) {
+            $kendala[] = "{$po->nomor} sudah memiliki pembayaran.";
+        }
+
+        if ($po->retur()->exists()) {
+            $kendala[] = "{$po->nomor} sudah memiliki retur pembelian.";
+        }
+
+        $periode = PeriodeAkuntansi::getPeriodeForDate(today());
+        if ($periode && !$periode->allowsPosting()) {
+            $kendala[] = 'Periode akuntansi hari ini sudah ditutup.';
+        }
+
+        $perluKeluar = $this->jumlahPerProduk($penerimaan);
+        $stok = StokProduk::where('gudang_id', $penerimaan->gudang_id)
+            ->whereIn('produk_id', $perluKeluar->keys())
+            ->when($kunci, fn($q) => $q->lockForUpdate())
+            ->get()
+            ->groupBy('produk_id');
+
+        foreach ($perluKeluar as $produkId => $jumlah) {
+            $tersedia = $stok->has($produkId) ? (float) $stok[$produkId]->first()->jumlah : 0;
+            if (round($jumlah - $tersedia, 4) > 0) {
+                $nama = $penerimaan->details->firstWhere('produk_id', $produkId)->nama_item;
+                $kendala[] = sprintf(
+                    'Stok %s tidak cukup (perlu dikeluarkan %s, tersedia %s).',
+                    $nama,
+                    $this->formatJumlah($jumlah),
+                    $this->formatJumlah($tersedia)
+                );
+            }
+        }
+
+        return $kendala;
+    }
+
+    /**
+     * Total barang yang diterima per produk (item tanpa produk tidak memengaruhi stok).
+     */
+    private function jumlahPerProduk(PenerimaanBarang $penerimaan)
+    {
+        return $penerimaan->details
+            ->whereNotNull('produk_id')
+            ->groupBy('produk_id')
+            ->map(fn($details) => (float) $details->sum('quantity'))
+            ->filter(fn($jumlah) => $jumlah > 0);
+    }
+
+    private function formatJumlah($jumlah): string
+    {
+        return rtrim(rtrim(number_format($jumlah, 4, ',', '.'), '0'), ',');
+    }
+
+    /**
+     * Saldo jurnal penerimaan ini per akun (positif = debit, negatif = kredit).
+     */
+    private function saldoJurnalPenerimaan(PenerimaanBarang $penerimaan)
+    {
+        return JurnalUmum::where('ref_type', PenerimaanBarang::class)
+            ->where('ref_id', $penerimaan->id)
+            ->where('is_posted', true)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('akun_id')
+            ->map(fn($baris) => round($baris->sum('debit') - $baris->sum('kredit'), 2))
+            ->filter(fn($saldo) => $saldo != 0);
+    }
+
+    /**
+     * Rincian yang akan berubah, ditampilkan di konfirmasi sebelum dibatalkan.
+     */
+    private function rincianPembatalan(PenerimaanBarang $penerimaan): array
+    {
+        $perluKeluar = $this->jumlahPerProduk($penerimaan);
+        $stokSekarang = StokProduk::where('gudang_id', $penerimaan->gudang_id)
+            ->whereIn('produk_id', $perluKeluar->keys())
+            ->pluck('jumlah', 'produk_id');
+
+        $saldoPerAkun = $this->saldoJurnalPenerimaan($penerimaan);
+        $namaAkun = AkunAkuntansi::whereIn('id', $saldoPerAkun->keys())->pluck('nama', 'id');
+
+        return [
+            'stok' => $perluKeluar->map(fn($jumlah, $produkId) => [
+                'nama' => $penerimaan->details->firstWhere('produk_id', $produkId)->nama_item,
+                'sebelum' => $this->formatJumlah($stokSekarang[$produkId]),
+                'keluar' => $this->formatJumlah($jumlah),
+                'sesudah' => $this->formatJumlah($stokSekarang[$produkId] - $jumlah),
+            ])->values(),
+            'jurnal' => $saldoPerAkun->map(fn($saldo, $akunId) => [
+                'nama' => $namaAkun[$akunId] ?? 'Akun #' . $akunId,
+                'nilai' => abs($saldo),
+            ])->values(),
+        ];
+    }
+
+    /**
+     * Buat jurnal pembalik sebesar saldo jurnal penerimaan ini di setiap akun.
+     */
+    private function balikJurnalPenerimaan(PenerimaanBarang $penerimaan, PurchaseOrder $po, string $alasan): void
+    {
+        $saldoPerAkun = $this->saldoJurnalPenerimaan($penerimaan);
+
+        $noReferensi = 'BATAL-' . $penerimaan->nomor . '-' . now()->format('YmdHis');
+        $keterangan = "Pembatalan Penerimaan Barang {$penerimaan->nomor} dari PO {$po->nomor}"
+            . ($alasan !== '' ? " - {$alasan}" : '');
+
+        foreach ($saldoPerAkun as $akunId => $saldo) {
+            JurnalUmum::create([
+                'tanggal' => today(),
+                'no_referensi' => $noReferensi,
+                'akun_id' => $akunId,
+                'debit' => $saldo < 0 ? abs($saldo) : 0,
+                'kredit' => $saldo > 0 ? $saldo : 0,
+                'keterangan' => \Illuminate\Support\Str::limit($keterangan, 250),
+                // Halaman Jurnal Umum hanya menampilkan jenis 'umum'
+                'jenis_jurnal' => 'umum',
+                'sumber' => 'penerimaan_barang',
+                'ref_type' => PenerimaanBarang::class,
+                'ref_id' => $penerimaan->id,
+                'user_id' => Auth::id(),
+                'is_posted' => true,
+                'posted_at' => now(),
+                'posted_by' => Auth::id(),
+            ]);
+        }
+    }
+
+    /**
+     * Keluarkan kembali stok yang masuk dari penerimaan ini dan catat riwayatnya.
+     */
+    private function keluarkanStokPenerimaan(PenerimaanBarang $penerimaan): void
+    {
+        foreach ($this->jumlahPerProduk($penerimaan) as $produkId => $jumlah) {
+            $stok = StokProduk::where('produk_id', $produkId)
+                ->where('gudang_id', $penerimaan->gudang_id)
+                ->firstOrFail();
+
+            $jumlahSebelum = $stok->jumlah;
+            $stok->jumlah = $jumlahSebelum - $jumlah;
+            $stok->save();
+
+            RiwayatStok::create([
+                'stok_id' => $stok->id,
+                'produk_id' => $produkId,
+                'gudang_id' => $penerimaan->gudang_id,
+                'user_id' => Auth::id(),
+                'jumlah_sebelum' => $jumlahSebelum,
+                'jumlah_perubahan' => -$jumlah,
+                'jumlah_setelah' => $stok->jumlah,
+                'jenis' => 'keluar',
+                'referensi_tipe' => 'penerimaan_barang',
+                'referensi_id' => $penerimaan->id,
+                'keterangan' => "Pembatalan penerimaan barang {$penerimaan->nomor}",
+            ]);
+        }
+    }
+
+    /**
+     * Penerimaan tidak dihapus karena stok dan jurnalnya akan tertinggal.
+     * Gunakan batalkan() supaya semuanya ikut disesuaikan.
      */
     public function destroy($id)
     {
-        $penerimaan = PenerimaanBarang::findOrFail($id);
-        $nomor = $penerimaan->nomor; // Save the number before deleting
-
-        // Log aktivitas user - hapus penerimaan barang
-        $this->logUserAktivitas(
-            'Menghapus penerimaan barang',
-            'Penerimaan Barang',
-            $id,
-            'Nomor: ' . $nomor
-        );
-
-        $penerimaan->delete();
-        return redirect()->route('pembelian.penerimaan-barang.index')->with('success', 'Data berhasil dihapus.');
+        return redirect()->route('pembelian.penerimaan-barang.show', $id)
+            ->with('error', 'Penerimaan barang tidak dapat dihapus. Gunakan "Batalkan Penerimaan" supaya stok dan jurnal ikut disesuaikan.');
     }
 
     /**

@@ -95,23 +95,121 @@ class Invoice extends Model
         return $this->hasMany(UangMukaAplikasi::class, 'invoice_id');
     }
 
+    /**
+     * Total pembayaran yang masuk ke sebuah invoice, sebagai subquery SQL.
+     *
+     * Sebagian pembayaran lama tidak punya baris di pembayaran_piutang_detail,
+     * hanya invoice_id di headernya, jadi keduanya dijumlahkan.
+     */
+    public const SQL_TOTAL_DIBAYAR = '(
+        COALESCE((SELECT SUM(ppd.jumlah) FROM pembayaran_piutang_detail ppd
+            WHERE ppd.invoice_id = invoice.id), 0)
+        + COALESCE((SELECT SUM(pp.jumlah) FROM pembayaran_piutang pp
+            WHERE pp.invoice_id = invoice.id
+            AND NOT EXISTS (SELECT 1 FROM pembayaran_piutang_detail x WHERE x.pembayaran_piutang_id = pp.id)), 0)
+    )';
+
+    /** Sisa piutang sebuah invoice, sebagai ekspresi SQL. Sama dengan accessor sisa_piutang. */
+    public const SQL_SISA_PIUTANG = '(invoice.total - ' . self::SQL_TOTAL_DIBAYAR . '
+        - COALESCE(invoice.kredit_terapkan, 0) - COALESCE(invoice.uang_muka_terapkan, 0))';
+
+    /**
+     * Pembayaran lama yang hanya mencatat invoice di header, tanpa rincian.
+     */
+    public function pembayaranTanpaRincian()
+    {
+        return $this->hasMany(PembayaranPiutang::class, 'invoice_id')->doesntHave('details');
+    }
+
+    /**
+     * Invoice yang masih punya sisa tagihan, termasuk yang baru dibayar sebagian.
+     */
+    public function scopeMasihPiutang($query)
+    {
+        return $query->whereIn('invoice.status', ['belum_bayar', 'sebagian'])
+            ->where('invoice.total', '>', 0)
+            ->whereRaw(self::SQL_SISA_PIUTANG . ' > 0');
+    }
+
+    /**
+     * Total sisa piutang (default: semua invoice yang belum lunas). Kelebihan
+     * bayar di satu invoice tidak mengurangi piutang invoice lain.
+     */
+    public static function totalSisaPiutang($query = null): float
+    {
+        $query = $query ? clone $query : static::query();
+
+        $perInvoice = $query->withoutEagerLoads()->masihPiutang()
+            ->select('invoice.id')->selectRaw(self::SQL_SISA_PIUTANG . ' as sisa');
+
+        return (float) \Illuminate\Support\Facades\DB::query()->fromSub($perInvoice, 'piutang')->sum('sisa');
+    }
+
+    /**
+     * Total pembayaran untuk invoice ini, tidak termasuk uang muka dan nota kredit.
+     */
+    public function totalDibayar(): float
+    {
+        if ($this->relationLoaded('pembayaranDetails')) {
+            $dariRincian = $this->pembayaranDetails->sum('jumlah');
+        } elseif ($this->relationLoaded('pembayaranPiutang')) {
+            $dariRincian = $this->pembayaranPiutang->sum('pivot.jumlah');
+        } else {
+            $dariRincian = $this->pembayaranDetails()->sum('jumlah');
+        }
+
+        $tanpaRincian = $this->relationLoaded('pembayaranTanpaRincian')
+            ? $this->pembayaranTanpaRincian->sum('jumlah')
+            : $this->pembayaranTanpaRincian()->sum('jumlah');
+
+        return (float) $dariRincian + (float) $tanpaRincian;
+    }
+
+    /**
+     * Pembayaran untuk invoice ini, terbaru dulu. Jumlahnya adalah bagian untuk
+     * invoice ini saja, karena satu pembayaran bisa melunasi beberapa invoice.
+     */
+    public function daftarPembayaran()
+    {
+        return $this->pembayaranPiutang
+            ->map(function ($pembayaran) {
+                $bagian = clone $pembayaran;
+                $bagian->jumlah = $pembayaran->pivot->jumlah;
+                $bagian->catatan = $pembayaran->pivot->catatan ?? $pembayaran->catatan;
+
+                return $bagian;
+            })
+            ->toBase()
+            ->concat($this->pembayaranTanpaRincian)
+            ->sortByDesc(fn($pembayaran) => [(string) $pembayaran->tanggal, $pembayaran->id])
+            ->values();
+    }
+
+    /**
+     * Status yang sesuai dengan sisa piutang saat ini.
+     */
+    public function statusMenurutPembayaran(): string
+    {
+        $sisa = (float) $this->sisa_piutang;
+
+        if ($sisa <= 0.01) {
+            return 'lunas';
+        }
+
+        return $sisa >= (float) $this->total - 0.01 ? 'belum_bayar' : 'sebagian';
+    }
+
     // Accessor for Sisa Piutang
     public function getSisaPiutangAttribute()
     {
-        if ($this->relationLoaded('pembayaranDetails')) {
-            $totalPembayaran = $this->pembayaranDetails->sum('jumlah');
-        } elseif ($this->relationLoaded('pembayaranPiutang')) {
-            $totalPembayaran = $this->pembayaranPiutang->sum('pivot.jumlah');
-        } else {
-            $totalPembayaran = $this->pembayaranDetails()->sum('jumlah');
-        }
         $totalKredit = $this->kredit_terapkan ?? 0;
         $uangMukaTerapkan = $this->uang_muka_terapkan ?? 0;
 
-        // Formula: Subtotal + PPN - Uang Muka - Pembayaran - Kredit
-        // Atau: Total - Uang Muka - Pembayaran - Kredit
-        return (float)$this->total - (float)$totalPembayaran - (float)$totalKredit - (float)$uangMukaTerapkan;
-    }    // Accessor for Status Display
+        // Total - Pembayaran - Nota Kredit - Uang Muka
+        return round((float) $this->total - $this->totalDibayar() - (float) $totalKredit - (float) $uangMukaTerapkan, 2);
+    }
+
+    // Accessor for Status Display
     public function getStatusDisplayAttribute()
     {
         $sisaPiutang = $this->sisa_piutang; // Uses the above accessor

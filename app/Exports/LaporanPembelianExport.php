@@ -40,10 +40,7 @@ class LaporanPembelianExport implements FromView, WithTitle, WithStyles, WithCol
             ->with(['details.produk.satuan', 'supplier', 'user'])
             ->select(
                 'purchase_order.*',
-                DB::raw('COALESCE(
-                    (SELECT SUM(CAST(jumlah AS DECIMAL(15,2))) FROM pembayaran_hutang WHERE purchase_order_id = purchase_order.id), 
-                    0
-                ) as total_bayar')
+                DB::raw(PurchaseOrder::SQL_TOTAL_DIBAYAR . ' as total_bayar')
             )
             ->whereBetween('purchase_order.tanggal', [$tanggalAwal, $tanggalAkhir])
             ->whereNotIn('purchase_order.status', ['draft', 'dibatalkan']);

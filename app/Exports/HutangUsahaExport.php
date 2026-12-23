@@ -4,8 +4,6 @@ namespace App\Exports;
 
 use App\Models\PembayaranHutang;
 use App\Models\PurchaseOrder;
-use App\Models\ReturPembelian;
-use App\Models\PembayaranHutangDetail;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -27,9 +25,10 @@ class HutangUsahaExport implements FromCollection, WithHeadings, WithMapping, Sh
      */
     public function collection()
     {
-        $query = PurchaseOrder::with(['supplier', 'details'])
+        $query = PurchaseOrder::with('supplier')
             ->whereIn('status_pembayaran', ['belum_bayar', 'sebagian', 'lunas'])
-            ->where('status', '!=', 'dibatalkan')
+            ->menimbulkanHutang()
+            ->denganSisaHutang()
             ->orderBy('tanggal', 'desc');
 
         // Filter by supplier if provided
@@ -52,40 +51,7 @@ class HutangUsahaExport implements FromCollection, WithHeadings, WithMapping, Sh
             $query->whereIn('status_pembayaran', ['belum_bayar', 'sebagian']);
         }
 
-        $purchaseOrders = $query->get();
-
-        // Calculate remaining debt for each PO considering payments and returns
-        foreach ($purchaseOrders as $po) {
-            // Get total payments for this PO
-            $totalPayments = PembayaranHutangDetail::where('purchase_order_id', $po->id)->sum('jumlah');
-
-            // Get total returns for this PO
-            $returPembelian = ReturPembelian::where('purchase_order_id', $po->id)
-                ->where('status', 'selesai')
-                ->with(['details', 'purchaseOrder.details'])
-                ->get();
-
-            $totalReturValue = 0;
-            foreach ($returPembelian as $retur) {
-                $poDetails = $retur->purchaseOrder->details;
-
-                foreach ($retur->details as $returDetail) {
-                    // Find matching PO detail for this product
-                    $matchingPoDetail = $poDetails->where('produk_id', $returDetail->produk_id)->first();
-
-                    if ($matchingPoDetail) {
-                        $totalReturValue += $matchingPoDetail->harga * $returDetail->quantity;
-                    }
-                }
-            }
-
-            // Calculate remaining debt
-            $po->sisa_hutang = $po->total - $totalPayments - $totalReturValue;
-            $po->total_pembayaran = $totalPayments;
-            $po->total_retur = $totalReturValue;
-        }
-
-        return $purchaseOrders;
+        return $query->get();
     }
 
     /**

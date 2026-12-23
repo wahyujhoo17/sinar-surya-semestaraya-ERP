@@ -994,7 +994,8 @@
                         @forelse ($invoices as $index => $invoice)
                             @php
                                 // Use accessor to ensure nota kredit is included in calculation
-                                $totalPayments = $invoice->pembayaranPiutang->sum('pivot.jumlah');
+                                $daftarPembayaran = $invoice->daftarPembayaran();
+                                $totalPayments = $daftarPembayaran->sum('jumlah');
 
                                 // Add uang muka diterapkan to total payments
                                 $totalUangMukaDiterapkan = $invoice->uangMukaAplikasi->sum('jumlah_aplikasi');
@@ -1075,9 +1076,9 @@
                                 <td
                                     class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-200 text-right">
                                     <div>Rp {{ number_format($totalPaymentsIncludingUangMuka, 0, ',', '.') }}</div>
-                                    @if ($invoice->pembayaranPiutang && $invoice->pembayaranPiutang->count() > 0)
+                                    @if ($daftarPembayaran->isNotEmpty())
                                         <div class="text-[11px] text-gray-500 dark:text-gray-400 font-mono mt-0.5">
-                                            {{ $invoice->pembayaranPiutang->pluck('nomor')->filter()->implode(', ') }}
+                                            {{ $daftarPembayaran->pluck('nomor')->filter()->implode(', ') }}
                                         </div>
                                     @endif
                                 </td>

@@ -42,18 +42,12 @@ class LaporanPenjualanSangatDetailExport implements FromView, WithTitle, WithSty
                 'customer',
                 'user',
                 'salesOrder.deliveryOrders.details',
-                'pembayaranPiutang.invoice' => function ($query) {
-                    $query->orderBy('tanggal', 'asc');
-                }
+                'pembayaranPiutang',
+                'pembayaranTanpaRincian'
             ])
             ->select(
                 'invoice.*',
-                DB::raw('COALESCE(
-                    (SELECT SUM(CAST(jumlah AS DECIMAL(15,2)))
-                     FROM pembayaran_piutang
-                     WHERE pembayaran_piutang.invoice_id = invoice.id),
-                    0
-                ) as total_bayar')
+                DB::raw(Invoice::SQL_TOTAL_DIBAYAR . ' as total_bayar')
             )
             ->whereBetween('invoice.tanggal', [$tanggalAwal, $tanggalAkhir]);
 

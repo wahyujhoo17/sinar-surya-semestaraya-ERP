@@ -94,7 +94,7 @@
                 <div class="ml-4">
                     <p class="text-sm font-medium text-gray-600 dark:text-gray-400">PO Outstanding</p>
                     <p class="text-2xl font-bold text-gray-900 dark:text-white">
-                        {{ number_format($poBelumLunas->count()) }}</p>
+                        {{ number_format($jumlahPoBelumLunas) }}</p>
                 </div>
             </div>
         </div>
@@ -263,6 +263,9 @@
                                 Total</th>
                             <th
                                 class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                                Sisa Hutang</th>
+                            <th
+                                class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
                                 Status Pembayaran</th>
                         </tr>
                     </thead>
@@ -282,9 +285,12 @@
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-300">
                                     Rp {{ number_format($po->total, 0, ',', '.') }}
                                 </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
+                                    Rp {{ number_format($po->sisa_hutang, 0, ',', '.') }}
+                                </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <span
-                                        class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
+                                        class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {{ $po->status_pembayaran === 'sebagian' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' }}">
                                         {{ ucfirst(str_replace('_', ' ', $po->status_pembayaran)) }}
                                     </span>
                                 </td>

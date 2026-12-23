@@ -3,69 +3,42 @@
 namespace App\Observers;
 
 use App\Models\PembayaranHutang;
-use Illuminate\Support\Facades\Log;
 
+/**
+ * Menjaga jurnal pembayaran hutang selalu mengikuti datanya.
+ *
+ * Kegagalan jurnal sengaja diteruskan sebagai exception supaya transaksi
+ * database dibatalkan. Dulu kegagalan hanya ditulis ke log, sehingga ada
+ * pembayaran yang tersimpan tanpa mengurangi hutang di neraca.
+ */
 class PembayaranHutangObserver
 {
-    /**
-     * Handle the PembayaranHutang "created" event.
-     *
-     * @param  \App\Models\PembayaranHutang  $pembayaranHutang
-     * @return void
-     */
     public function created(PembayaranHutang $pembayaranHutang)
     {
-        try {
-            $pembayaranHutang->createAutomaticJournal();
-        } catch (\Exception $e) {
-            Log::error('Error creating automatic journal for pembayaran hutang: ' . $e->getMessage(), [
-                'pembayaran_id' => $pembayaranHutang->id,
-                'exception' => $e
-            ]);
-        }
+        $this->buatJurnal($pembayaranHutang);
     }
 
-    /**
-     * Handle the PembayaranHutang "updated" event.
-     *
-     * @param  \App\Models\PembayaranHutang  $pembayaranHutang
-     * @return void
-     */
     public function updated(PembayaranHutang $pembayaranHutang)
     {
-        // If the amount, payment method, date, or kas/bank account has changed, recreate the journal
+        // Jurnal dibuat ulang jika nilai, tanggal, atau sumber dananya berubah
         if ($pembayaranHutang->isDirty(['jumlah', 'metode_pembayaran', 'tanggal', 'kas_id', 'rekening_id'])) {
-            try {
-                // Delete existing journal entries
-                $pembayaranHutang->deleteJournalEntries();
-
-                // Create new journal entries
-                $pembayaranHutang->createAutomaticJournal();
-            } catch (\Exception $e) {
-                Log::error('Error updating automatic journal for pembayaran hutang: ' . $e->getMessage(), [
-                    'pembayaran_id' => $pembayaranHutang->id,
-                    'exception' => $e
-                ]);
-            }
+            $pembayaranHutang->deleteJournalEntries();
+            $this->buatJurnal($pembayaranHutang);
         }
     }
 
-    /**
-     * Handle the PembayaranHutang "deleted" event.
-     *
-     * @param  \App\Models\PembayaranHutang  $pembayaranHutang
-     * @return void
-     */
     public function deleted(PembayaranHutang $pembayaranHutang)
     {
-        try {
-            // Delete associated journal entries
-            $pembayaranHutang->deleteJournalEntries();
-        } catch (\Exception $e) {
-            Log::error('Error deleting automatic journal for pembayaran hutang: ' . $e->getMessage(), [
-                'pembayaran_id' => $pembayaranHutang->id,
-                'exception' => $e
-            ]);
+        $pembayaranHutang->deleteJournalEntries();
+    }
+
+    private function buatJurnal(PembayaranHutang $pembayaranHutang): void
+    {
+        if (!$pembayaranHutang->createAutomaticJournal()) {
+            throw new \RuntimeException(
+                'Jurnal pembayaran tidak bisa dibuat, jadi pembayaran belum disimpan. ' .
+                'Pastikan kas atau rekening yang dipilih sudah terhubung ke Akun Akuntansi.'
+            );
         }
     }
 }

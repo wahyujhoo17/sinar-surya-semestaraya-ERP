@@ -687,7 +687,7 @@ class InvoiceController extends Controller
 
     public function show(Invoice $invoice)
     {
-        $invoice->load(['customer', 'salesOrder', 'details', 'pembayaranPiutang']);
+        $invoice->load(['customer', 'salesOrder', 'details', 'pembayaranPiutang', 'pembayaranTanpaRincian']);
 
         // Load applied advance payments
         $appliedAdvances = UangMukaAplikasi::where('invoice_id', $invoice->id)
@@ -696,7 +696,9 @@ class InvoiceController extends Controller
             
         $rekeningBanks = \App\Models\RekeningBank::where('is_aktif', true)->get();
 
-        return view('penjualan.invoice.show', compact('invoice', 'appliedAdvances', 'rekeningBanks'));
+        $daftarPembayaran = $invoice->daftarPembayaran();
+
+        return view('penjualan.invoice.show', compact('invoice', 'appliedAdvances', 'rekeningBanks', 'daftarPembayaran'));
     }
 
     public function edit(Invoice $invoice)
@@ -973,7 +975,7 @@ class InvoiceController extends Controller
 
         // Total baru tidak boleh lebih kecil dari yang sudah dibayar
         $reapplyUangMuka = $request->filled('gunakan_uang_muka') && $request->gunakan_uang_muka;
-        $totalPembayaran = (float) $invoice->pembayaranDetails()->sum('jumlah');
+        $totalPembayaran = $invoice->totalDibayar();
         $kreditTerapkan = (float) ($invoice->kredit_terapkan ?? 0);
         $sudahDibayar = $totalPembayaran + $kreditTerapkan + ($reapplyUangMuka ? 0 : (float) $invoice->uang_muka_terapkan);
 
@@ -1309,9 +1311,10 @@ class InvoiceController extends Controller
         }
 
         // Update status pembayaran berdasarkan total pembayaran dari semua invoice
-        $totalPembayaran = \App\Models\PembayaranPiutangDetail::whereHas('invoice', function ($query) use ($salesOrderId) {
-            $query->where('sales_order_id', $salesOrderId);
-        })->sum('jumlah');
+        $totalPembayaran = Invoice::with(['pembayaranDetails', 'pembayaranTanpaRincian'])
+            ->where('sales_order_id', $salesOrderId)
+            ->get()
+            ->sum(fn($invoice) => $invoice->totalDibayar());
 
         // Hitung total uang muka yang sudah diaplikasikan
         $totalUangMukaTerapkan = \App\Models\UangMukaAplikasi::whereHas('invoice', function ($query) use ($salesOrderId) {

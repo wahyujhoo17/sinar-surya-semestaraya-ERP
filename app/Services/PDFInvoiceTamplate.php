@@ -309,10 +309,7 @@ class PDFInvoiceTamplate
                 $totalTagihan = $grandTotal - $uangMuka;
 
                 // Hitung pembayaran yang sudah diterima
-                $totalPembayaran = 0;
-                if (method_exists($invoice, 'pembayaranPiutang')) {
-                    $totalPembayaran = $invoice->pembayaranDetails()->sum('jumlah') ?? 0;
-                }
+                $totalPembayaran = $invoice->totalDibayar();
 
                 // Hitung kredit yang diterapkan
                 $totalKredit = $invoice->kredit_terapkan ?? 0;

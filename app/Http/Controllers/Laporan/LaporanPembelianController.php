@@ -76,10 +76,7 @@ class LaporanPembelianController extends Controller
                     'purchase_order.supplier_id',
                     'purchase_order.status_pembayaran as status',
                     'purchase_order.total',
-                    DB::raw('COALESCE(
-                    (SELECT SUM(CAST(jumlah AS DECIMAL(15,2))) FROM pembayaran_hutang WHERE purchase_order_id = purchase_order.id), 
-                    0
-                ) as total_bayar'),
+                    DB::raw(PurchaseOrder::SQL_TOTAL_DIBAYAR . ' as total_bayar'),
                     'purchase_order.catatan as keterangan',
                     'purchase_order.created_at',
                     'purchase_order.updated_at',
@@ -276,10 +273,7 @@ class LaporanPembelianController extends Controller
             $dataPembelian = $query->with(['supplier', 'user'])
                 ->select(
                     'purchase_order.*',
-                    DB::raw('COALESCE(
-                        (SELECT SUM(CAST(jumlah AS DECIMAL(15,2))) FROM pembayaran_hutang WHERE purchase_order_id = purchase_order.id), 
-                        0
-                    ) as total_bayar')
+                    DB::raw(PurchaseOrder::SQL_TOTAL_DIBAYAR . ' as total_bayar')
                 )
                 ->orderBy('purchase_order.tanggal', 'desc')
                 ->get();
@@ -313,10 +307,7 @@ class LaporanPembelianController extends Controller
             ])
                 ->select(
                     'purchase_order.*',
-                    DB::raw('COALESCE(
-                        (SELECT SUM(CAST(jumlah AS DECIMAL(15,2))) FROM pembayaran_hutang WHERE purchase_order_id = purchase_order.id), 
-                        0
-                    ) as total_bayar')
+                    DB::raw(PurchaseOrder::SQL_TOTAL_DIBAYAR . ' as total_bayar')
                 )
                 ->orderBy('purchase_order.tanggal', 'desc')
                 ->get();
@@ -343,10 +334,7 @@ class LaporanPembelianController extends Controller
             $dataPembelian = $query->with(['supplier', 'user'])
                 ->select(
                     'purchase_order.*',
-                    DB::raw('COALESCE(
-                        (SELECT SUM(CAST(jumlah AS DECIMAL(15,2))) FROM pembayaran_hutang WHERE purchase_order_id = purchase_order.id), 
-                        0
-                    ) as total_bayar')
+                    DB::raw(PurchaseOrder::SQL_TOTAL_DIBAYAR . ' as total_bayar')
                 )
                 ->orderBy('purchase_order.tanggal', 'desc')
                 ->get();

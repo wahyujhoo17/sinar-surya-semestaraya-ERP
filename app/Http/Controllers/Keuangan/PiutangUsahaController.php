@@ -29,7 +29,7 @@ class PiutangUsahaController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Invoice::with(['customer', 'salesOrder', 'pembayaranPiutang', 'uangMukaAplikasi'])
+        $query = Invoice::with(['customer', 'salesOrder', 'pembayaranPiutang', 'pembayaranTanpaRincian', 'uangMukaAplikasi'])
             ->where('total', '>', 0); // Consider only invoices with a value
 
         // Get sort column and direction
@@ -165,7 +165,6 @@ class PiutangUsahaController extends Controller
             $nextWeek = $now->copy()->addDays(7);
 
             foreach ($filteredInvoices as $invoice) {
-                $totalPayments = $invoice->pembayaranPiutang->sum('pivot.jumlah');
                 $sisaPiutang = $invoice->sisa_piutang; // Use accessor that includes nota kredit
 
                 if ($sisaPiutang > 0) {
@@ -214,7 +213,6 @@ class PiutangUsahaController extends Controller
         // Calculate total sisa_piutang for the current page
         $totalSisaPiutangCurrent = 0;
         foreach ($invoices as $invoice) {
-            $totalPayments = $invoice->pembayaranPiutang->sum('pivot.jumlah');
             $sisaPiutang = $invoice->sisa_piutang; // Use accessor that includes nota kredit
             if ($sisaPiutang > 0) {
                 $totalSisaPiutangCurrent += $sisaPiutang;
@@ -267,9 +265,12 @@ class PiutangUsahaController extends Controller
             'user', // User who created/managed the invoice
             'details',
             'details.produk', // Invoice items
-            'pembayaranDetails.pembayaranPiutang.user',
-            'pembayaranDetails.pembayaranPiutang.kas',
-            'pembayaranDetails.pembayaranPiutang.rekeningBank',
+            'pembayaranPiutang.user',
+            'pembayaranPiutang.kas',
+            'pembayaranPiutang.rekeningBank',
+            'pembayaranTanpaRincian.user',
+            'pembayaranTanpaRincian.kas',
+            'pembayaranTanpaRincian.rekeningBank',
             'uangMukaAplikasi', // Uang muka applications for this invoice
             'uangMukaAplikasi.uangMukaPenjualan', // Related uang muka penjualan records
             'salesOrder', // Parent Sales Order for context
@@ -281,18 +282,8 @@ class PiutangUsahaController extends Controller
             }
         ])->findOrFail($id);
 
-        // Get payments for this invoice via detail
-        $payments = $invoice->pembayaranDetails
-            ->map(function ($detail) {
-                $header = $detail->pembayaranPiutang;
-                if (!$header) return null;
-                $p = clone $header;
-                $p->jumlah = $detail->jumlah;
-                $p->catatan = $detail->catatan ?? $header->catatan;
-                return $p;
-            })
-            ->filter()
-            ->values();
+        // Pembayaran untuk invoice ini, termasuk pembayaran lama tanpa rincian
+        $payments = $invoice->daftarPembayaran();
 
         // Total payments for this specific invoice
         $totalPaymentsForInvoice = $payments->sum('jumlah');
@@ -368,7 +359,7 @@ class PiutangUsahaController extends Controller
      */
     public function generatePdf(Request $request)
     {
-        $query = Invoice::with(['customer', 'salesOrder', 'pembayaranDetails', 'uangMukaAplikasi'])
+        $query = Invoice::with(['customer', 'salesOrder', 'pembayaranPiutang', 'pembayaranTanpaRincian', 'uangMukaAplikasi'])
             ->where('total', '>', 0);
 
         // Get sort column and direction
@@ -438,7 +429,6 @@ class PiutangUsahaController extends Controller
         // Calculate total piutang for the filtered set for PDF summary
         $totalPiutangPdf = 0;
         foreach ($invoices as $invoice) {
-            $totalPayments = $invoice->pembayaranDetails->sum('jumlah');
             $sisaPiutang = $invoice->sisa_piutang; // Use accessor that includes nota kredit
             if ($sisaPiutang > 0) {
                 $totalPiutangPdf += $sisaPiutang;
@@ -486,23 +476,16 @@ class PiutangUsahaController extends Controller
     {
         $invoice = Invoice::with([
             'customer',
-            'pembayaranDetails.pembayaranPiutang.user',
-            'pembayaranDetails.pembayaranPiutang.transaksiKas',
-            'pembayaranDetails.pembayaranPiutang.transaksiBank',
+            'pembayaranPiutang.user',
+            'pembayaranPiutang.transaksiKas',
+            'pembayaranPiutang.transaksiBank',
+            'pembayaranTanpaRincian.user',
+            'pembayaranTanpaRincian.kas',
+            'pembayaranTanpaRincian.rekeningBank',
             'salesOrder' // For context like SO number
         ])->findOrFail($id);
 
-        $payments = $invoice->pembayaranDetails
-            ->map(function ($detail) {
-                $header = $detail->pembayaranPiutang;
-                if (!$header) return null;
-                $p = clone $header;
-                $p->jumlah = $detail->jumlah;
-                $p->catatan = $detail->catatan ?? $header->catatan;
-                return $p;
-            })
-            ->filter()
-            ->values();
+        $payments = $invoice->daftarPembayaran();
 
         return view('keuangan.piutang_usaha.history', [
             'invoice' => $invoice,
