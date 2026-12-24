@@ -176,15 +176,20 @@ class BOMCostService
     }
 
     /**
-     * Get cost breakdown untuk produk dengan BOM
+     * Get cost breakdown untuk produk dengan BOM.
+     *
+     * Isi $bomId jika yang dihitung adalah BOM tertentu. Tanpa itu dipakai BOM
+     * aktif milik produk, yang bisa berbeda jika produknya punya beberapa BOM aktif.
      */
-    public function getCostBreakdown($produkId)
+    public function getCostBreakdown($produkId, $bomId = null)
     {
         try {
             $produk = Produk::findOrFail($produkId);
-            $activeBOM = BillOfMaterial::where('produk_id', $produkId)
-                ->where('is_active', true)
-                ->first();
+            $activeBOM = $bomId
+                ? BillOfMaterial::where('produk_id', $produkId)->findOrFail($bomId)
+                : BillOfMaterial::where('produk_id', $produkId)
+                    ->where('is_active', true)
+                    ->first();
 
             if (!$activeBOM) {
                 return [
@@ -214,7 +219,7 @@ class BOMCostService
                 'bom' => $activeBOM,
                 'current_cost' => $produk->harga_beli,
                 'calculated_cost' => $costCalculation['cost_per_unit'],
-                'cost_difference' => $produk->harga_beli - $costCalculation['cost_per_unit'],
+                'cost_difference' => round($produk->harga_beli - $costCalculation['cost_per_unit'], 2),
                 'breakdown' => $costCalculation['breakdown']
             ];
         } catch (\Exception $e) {

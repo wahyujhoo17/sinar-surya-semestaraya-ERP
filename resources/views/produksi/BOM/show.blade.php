@@ -238,6 +238,24 @@
             </div>
         </div>
 
+        @if ($bomAktifLain->isNotEmpty())
+            <div
+                class="mb-6 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-xl text-sm text-amber-800 dark:text-amber-300">
+                <p class="font-medium">Produk ini punya {{ $bomAktifLain->count() + 1 }} BOM aktif</p>
+                <p class="mt-1">HPP di laporan penjualan hanya memakai salah satunya, jadi labanya bisa salah. Nonaktifkan BOM
+                    yang sudah tidak dipakai. BOM aktif lainnya:</p>
+                <ul class="mt-2 space-y-1">
+                    @foreach ($bomAktifLain as $lain)
+                        <li>
+                            <a href="{{ route('produksi.bom.show', $lain->id) }}"
+                                class="font-medium underline">{{ $lain->kode }}</a>
+                            ({{ $lain->details->count() }} komponen)
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
         {{-- Cost Breakdown Card --}}
         <div class="bg-white dark:bg-gray-800 shadow-md rounded-xl overflow-hidden mb-6" x-data="costBreakdown">
             <div class="p-6">
@@ -282,7 +300,7 @@
 
                 <!-- Error State -->
                 <div x-show="error"
-                    class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md p-4 mb-4">
+                    class="bg-red-50/80 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md p-4 mb-4">
                     <div class="flex">
                         <svg class="h-5 w-5 text-red-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"
                             fill="currentColor">
@@ -298,12 +316,13 @@
 
                 <!-- Cost Summary -->
                 <div x-show="data && !loading" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                    <div class="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg">
+                    {{-- Pakai /80: kelas bg-*-50 polos dihapus oleh pembersih notifikasi di layout --}}
+                    <div class="bg-blue-50/80 dark:bg-blue-900/20 p-4 rounded-lg">
                         <h3 class="text-sm font-medium text-blue-800 dark:text-blue-200">Harga Beli Saat Ini</h3>
                         <p class="mt-1 text-2xl font-bold text-blue-900 dark:text-blue-100"
                             x-text="formatCurrency(data?.current_cost || 0)"></p>
                     </div>
-                    <div class="bg-green-50 dark:bg-green-900/20 p-4 rounded-lg">
+                    <div class="bg-green-50/80 dark:bg-green-900/20 p-4 rounded-lg">
                         <h3 class="text-sm font-medium text-green-800 dark:text-green-200">Harga Kalkulasi BOM</h3>
                         <p class="mt-1 text-2xl font-bold text-green-900 dark:text-green-100"
                             x-text="formatCurrency(data?.calculated_cost || 0)"></p>

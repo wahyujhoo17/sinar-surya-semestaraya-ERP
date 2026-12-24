@@ -220,7 +220,17 @@ class BOMController extends Controller
         $bom = BillOfMaterial::with(['produk', 'details.komponen', 'details.satuan'])
             ->findOrFail($id);
 
-        return view('produksi.BOM.show', compact('bom', 'breadcrumbs', 'currentPage'));
+        // Produk seharusnya hanya punya satu BOM aktif
+        $bomAktifLain = $bom->is_active
+            ? BillOfMaterial::with('details')
+                ->where('produk_id', $bom->produk_id)
+                ->where('is_active', true)
+                ->whereKeyNot($bom->id)
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        return view('produksi.BOM.show', compact('bom', 'bomAktifLain', 'breadcrumbs', 'currentPage'));
     }
 
     /**
@@ -698,9 +708,9 @@ class BOMController extends Controller
     public function getCostBreakdown(string $id)
     {
         try {
-            // $id adalah BOM ID, kita perlu mendapatkan produk_id dari BOM
+            // Hitung dari BOM yang sedang dibuka, bukan BOM aktif lain milik produk ini
             $bom = BillOfMaterial::findOrFail($id);
-            $breakdown = $this->bomCostService->getCostBreakdown($bom->produk_id);
+            $breakdown = $this->bomCostService->getCostBreakdown($bom->produk_id, $bom->id);
 
             return response()->json([
                 'success' => true,
